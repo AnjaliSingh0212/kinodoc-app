@@ -3,12 +3,12 @@
   <h1>Kinodoc</h1>
   <p><strong>AI-Assisted Civic Digital Locker, Deterministic Eligibility Engine &amp; Assisted Verification Platform</strong></p>
   <p>
-    <a href="exports/product_video/kinodoc_demo_10mb.mp4">
+    <a href="https://github.com/AnjaliSingh0212/kinodoc-app/blob/main/exports/product_video/kinodoc_demo_10mb.mp4?raw=true">
       <img src="exports/product_video/kinodoc_demo_poster.jpg" alt="Watch Kinodoc Product Demo (9.1 MB MP4)" width="760" />
     </a>
   </p>
   <p>
-    <a href="exports/product_video/kinodoc_demo_10mb.mp4"><strong>&#9654; Watch Product Demo (9.1 MB &middot; 88s MP4)</strong></a> &middot;
+    <a href="https://github.com/AnjaliSingh0212/kinodoc-app/blob/main/exports/product_video/kinodoc_demo_10mb.mp4?raw=true"><strong>&#9654; Watch Product Demo (9.1 MB &middot; 88s MP4)</strong></a> &middot;
     <a href="docs/presentation.md">7-Slide Presentation</a>
   </p>
   <p>

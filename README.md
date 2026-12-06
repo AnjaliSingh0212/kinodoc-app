@@ -8,11 +8,9 @@ https://github.com/user-attachments/assets/9f34bdcd-e4a5-4431-9136-fb2a9659b9f8
 
 <div align="center">
   <p>
-    <a href="docs/presentation.md">7-Slide Presentation</a> ·
-    <a href="docs/SRS.md">SRS v2.0</a> ·
+    <a href="docs/SRS.md">SRS</a> ·
     <a href="docs/architecture.md">Architecture</a> ·
     <a href="docs/requirements.md">Requirements</a> ·
-    <a href="docs/implementation_plan.md">Implementation Plan</a>
   </p>
 </div>
 ---

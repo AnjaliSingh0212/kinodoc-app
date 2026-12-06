@@ -6,8 +6,7 @@
     <a href="docs/SRS.md">SRS v2.0</a> ·
     <a href="docs/architecture.md">Architecture</a> ·
     <a href="docs/requirements.md">Requirements</a> ·
-    <a href="docs/implementation_plan.md">Implementation Plan</a> ·
-    <a href="infra/aws/DEPLOYMENT.md">AWS Deployment</a>
+    <a href="docs/implementation_plan.md">Implementation Plan</a>
   </p>
 </div>
 
@@ -116,4 +115,3 @@ npm run dev -- --host 127.0.0.1 --port 5173
   - [Requirements Specification (`docs/requirements.md`)](docs/requirements.md)
   - [Modular Implementation Plan (`docs/implementation_plan.md`)](docs/implementation_plan.md)
   - [Visual Design System (`docs/dessign.md`)](docs/dessign.md)
-  - [AWS Free-Tier Deployment Guide (`infra/aws/DEPLOYMENT.md`)](infra/aws/DEPLOYMENT.md)

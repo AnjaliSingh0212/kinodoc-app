@@ -37,6 +37,10 @@ storage/
 backend/storage/
 share_package/
 exports/
+video_studio/assets/
+video_studio/node_modules/
+video_studio/dist/
+video_studio/.hyperframes/
 *.mp4
 *.webm
 *.log
@@ -55,3 +59,5 @@ Thumbs.db
 *.tmp
 *.bak
 PRD*
+docs/
+video_studio/

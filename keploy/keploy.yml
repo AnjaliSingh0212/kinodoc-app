@@ -1,0 +1,34 @@
+version: api.keploy.io/v1beta1
+record:
+  path: "./keploy"
+  command: "docker compose --profile app up"
+  containerName: "kinodoc-backend"
+  buildDelay: 35
+  passThroughPorts:
+    - 5432
+test:
+  path: "./keploy"
+  command: "docker compose --profile app up"
+  containerName: "kinodoc-backend"
+  delay: 15
+  apiTimeout: 10
+  ignoreOrdering: true
+  globalNoise:
+    global:
+      header:
+        Date: []
+        X-Request-Id: []
+      body:
+        created_at: []
+        updated_at: []
+        evaluated_at: []
+        submitted_at: []
+        decided_at: []
+        verified_at: []
+        source_verified_at: []
+        verified_by_application_id: []
+        timestamp: []
+        uptime_seconds: []
+        latency_ms: []
+        access_token: []
+        reference_number: []

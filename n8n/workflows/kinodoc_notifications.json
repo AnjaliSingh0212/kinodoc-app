@@ -1,0 +1,112 @@
+{
+  "name": "Kinodoc Workflow Notifications",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kinodoc-events",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-kinodoc",
+      "name": "Kinodoc Event Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst item = $input.first().json || {};\nconst headers = item.headers || {};\nconst body = item.body || {};\nconst sigHeader = headers['x-kinodoc-signature'] || headers['X-Kinodoc-Signature'] || '';\nconst secret = process.env.N8N_WEBHOOK_SECRET || 'kinodoc-dev-webhook-secret';\nconst sortObj = (v) => Array.isArray(v) ? v.map(sortObj) : (v && typeof v === 'object' ? Object.keys(v).sort().reduce((a, k) => (a[k] = sortObj(v[k]), a), {}) : v);\nconst canonical = JSON.stringify(sortObj(body));\nconst expected = crypto.createHmac('sha256', secret).update(canonical).digest('hex');\nconst hmacValid = Boolean(sigHeader) && sigHeader.length === expected.length && crypto.timingSafeEqual(Buffer.from(sigHeader), Buffer.from(expected));\nif (!hmacValid) { throw new Error('Invalid X-Kinodoc-Signature HMAC'); }\nconst ref = body.data?.reference_number || 'N/A';\nconst evt = body.event_type || 'application.event';\nconst subjects = {\n  'application.submitted': `[Kinodoc] Application ${ref} Submitted`,\n  'application.correction_requested': `[Kinodoc] Action Required on Application ${ref}`,\n  'application.ready_for_review': `[Kinodoc] Correction Received for ${ref}`,\n  'application.approved': `[Kinodoc] Application ${ref} Approved`,\n  'application.rejected': `[Kinodoc] Decision Recorded for ${ref}`\n};\nreturn [{ json: { ok: true, hmacValid, idempotency_key: body.idempotency_key, event_type: evt, reference_number: ref, email_to: body.data?.recipient_email || 'citizen@demo.kinodoc.in', email_subject: subjects[evt] || `[Kinodoc] Update for ${ref}`, email_body: `Event: ${evt}\\nReference: ${ref}\\nStatus: ${body.data?.status || 'updated'}\\nRemarks: ${body.data?.remarks || 'Check portal for details.'}` } }];"
+      },
+      "id": "verify-hmac",
+      "name": "Verify HMAC & Format Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.event_type }}",
+                    "rightValue": "application.submitted",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "submitted"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.event_type }}",
+                    "rightValue": "application.correction_requested",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "correction"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.event_type }}",
+                    "rightValue": "application.approved",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "approved"
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "extra" }
+      },
+      "id": "switch-event-type",
+      "name": "Route Event Type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const net = require('net');\nconst d = $input.first().json;\nconst host = process.env.KINODOC_SMTP_HOST || 'mailpit';\nconst port = Number(process.env.KINODOC_SMTP_PORT || '1025');\nawait new Promise((resolve) => {\n  const sock = net.createConnection({ host, port }, () => {\n    const cmds = [\n      'HELO kinodoc-n8n',\n      'MAIL FROM:<noreply@kinodoc.local>',\n      `RCPT TO:<${d.email_to}>`,\n      'DATA',\n      `Subject: ${d.email_subject}\\r\\nFrom: Kinodoc Desk <noreply@kinodoc.local>\\r\\nTo: ${d.email_to}\\r\\n\\r\\n${d.email_body}\\r\\n.`,\n      'QUIT'\n    ];\n    for (const c of cmds) sock.write(c + '\\r\\n');\n  });\n  sock.setTimeout(3000);\n  sock.on('close', () => resolve());\n  sock.on('error', () => resolve());\n  sock.on('timeout', () => { sock.destroy(); resolve(); });\n});\nreturn [{ json: { ok: true, idempotency_key: d.idempotency_key, event_type: d.event_type, reference_number: d.reference_number, mailpit_dispatched: true, processed_at: new Date().toISOString() } }];"
+      },
+      "id": "send-mailpit",
+      "name": "Send Mailpit SMTP & Log",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [940, 300]
+    }
+  ],
+  "connections": {
+    "Kinodoc Event Webhook": {
+      "main": [[{ "node": "Verify HMAC & Format Email", "type": "main", "index": 0 }]]
+    },
+    "Verify HMAC & Format Email": {
+      "main": [[{ "node": "Route Event Type", "type": "main", "index": 0 }]]
+    },
+    "Route Event Type": {
+      "main": [
+        [{ "node": "Send Mailpit SMTP & Log", "type": "main", "index": 0 }],
+        [{ "node": "Send Mailpit SMTP & Log", "type": "main", "index": 0 }],
+        [{ "node": "Send Mailpit SMTP & Log", "type": "main", "index": 0 }],
+        [{ "node": "Send Mailpit SMTP & Log", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

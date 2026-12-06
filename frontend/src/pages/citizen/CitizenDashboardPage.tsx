@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge } from '@astryxdesign/core/Badge';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
+import { Divider } from '@astryxdesign/core/Divider';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Heading } from '@astryxdesign/core/Heading';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
@@ -10,13 +9,26 @@ import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import {
   ArrowRight,
+  Bell,
+  Buildings,
   Certificate,
+  CheckCircle,
+  ClockCountdown,
   CurrencyInr,
   FilePlus,
+  FileText,
+  GraduationCap,
   HouseLine,
   IdentificationCard,
+  WarningCircle,
 } from '@phosphor-icons/react';
 import { apiRequest } from '../../api/client';
+import {
+  ActionBubble,
+  BentoTile,
+  DataRow,
+  SpotlightBanner,
+} from '../../components/ui/KinodocPrimitives';
 import { ErrorRetryCard, LoadingSkeleton } from '../../components/states/SystemStates';
 import type {
   ApplicationSummary,
@@ -25,33 +37,56 @@ import type {
   NotificationSummary,
   ServiceReadinessItem,
 } from '../../types/api';
+import { cleanSchemeTitle, formatDocList } from '../../utils/formatters';
 
-const QUICK_UPLOAD_TILES = [
+const QUICK_UPLOAD_BUBBLES: Array<{
+  label: string;
+  preset: string;
+  tone: 'primary' | 'soft' | 'mint' | 'amber';
+  icon: ReactNode;
+}> = [
   {
-    label: 'Aadhaar / ID Card',
-    hint: 'Auto-fill Name, DOB, Age, Gender',
+    label: 'Aadhaar / ID',
     preset: 'IDENTITY_PROOF',
-    icon: <IdentificationCard size={18} />,
+    tone: 'primary',
+    icon: <IdentificationCard size={22} weight="light" />,
   },
   {
-    label: 'Income Certificate',
-    hint: 'Fetch Income & Expiry date',
+    label: 'Income Cert',
     preset: 'INCOME_CERTIFICATE',
-    icon: <CurrencyInr size={18} />,
+    tone: 'mint',
+    icon: <CurrencyInr size={22} weight="light" />,
   },
   {
-    label: 'Domicile / Address',
-    hint: 'Fill State, District & Years',
+    label: 'Domicile',
     preset: 'DOMICILE_CERTIFICATE',
-    icon: <HouseLine size={18} />,
+    tone: 'soft',
+    icon: <HouseLine size={22} weight="light" />,
   },
   {
-    label: 'Auto / Other Doc',
-    hint: 'Auto-detect or custom name',
+    label: 'Auto / Other',
     preset: 'AUTO',
-    icon: <FilePlus size={18} />,
+    tone: 'amber',
+    icon: <FilePlus size={22} weight="light" />,
   },
 ];
+
+function getSchemeIcon(category: string): ReactNode {
+  const lower = category.toLowerCase();
+  if (lower.includes('benefit') || lower.includes('pension') || lower.includes('income')) {
+    return <CurrencyInr size={18} weight="light" />;
+  }
+  if (lower.includes('education') || lower.includes('scholar')) {
+    return <GraduationCap size={18} weight="light" />;
+  }
+  if (lower.includes('licen') || lower.includes('permit') || lower.includes('trade')) {
+    return <Buildings size={18} weight="light" />;
+  }
+  if (lower.includes('cert')) {
+    return <Certificate size={18} weight="light" />;
+  }
+  return <FileText size={18} weight="light" />;
+}
 
 export function CitizenDashboardPage() {
   const [profile, setProfile] = useState<CitizenProfileResponse | null>(null);
@@ -62,229 +97,420 @@ export function CitizenDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  async function loadDashboard() {
+  const loadDashboardSnapshot = useCallback(async () => {
+    const [p, d, a, n, r] = await Promise.all([
+      apiRequest<CitizenProfileResponse>('/profile'),
+      apiRequest<{ items: DocumentSummary[] }>('/documents'),
+      apiRequest<{ items: ApplicationSummary[] }>('/applications'),
+      apiRequest<NotificationSummary[]>('/notifications'),
+      apiRequest<{ items: ServiceReadinessItem[] }>('/services/readiness'),
+    ]);
+    return { p, d: d.items, a: a.items, n, r: r.items };
+  }, []);
+
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [p, d, a, n, r] = await Promise.all([
-        apiRequest<CitizenProfileResponse>('/profile'),
-        apiRequest<{ items: DocumentSummary[] }>('/documents'),
-        apiRequest<{ items: ApplicationSummary[] }>('/applications'),
-        apiRequest<NotificationSummary[]>('/notifications'),
-        apiRequest<{ items: ServiceReadinessItem[] }>('/services/readiness'),
-      ]);
-      setProfile(p);
-      setDocs(d.items);
-      setApps(a.items);
-      setNotifications(n);
-      setReadiness(r.items);
+      const snap = await loadDashboardSnapshot();
+      setProfile(snap.p);
+      setDocs(snap.d);
+      setApps(snap.a);
+      setNotifications(snap.n);
+      setReadiness(snap.r);
     } catch {
       setError('Could not load your citizen home.');
     } finally {
       setLoading(false);
     }
-  }
+  }, [loadDashboardSnapshot]);
 
   useEffect(() => {
-    void loadDashboard();
-  }, []);
+    let active = true;
+    void loadDashboardSnapshot()
+      .then((snap) => {
+        if (!active) return;
+        setProfile(snap.p);
+        setDocs(snap.d);
+        setApps(snap.a);
+        setNotifications(snap.n);
+        setReadiness(snap.r);
+      })
+      .catch(() => {
+        if (active) setError('Could not load your citizen home.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadDashboardSnapshot]);
 
-  if (loading) return <LoadingSkeleton rows={3} />;
+  if (loading) return <LoadingSkeleton name="citizen-dashboard" rows={3} />;
   if (error || !profile) {
-    return <ErrorRetryCard message={error || 'Profile unavailable'} onRetry={loadDashboard} />;
+    return <ErrorRetryCard message={error || 'Profile unavailable'} onRetry={handleRetry} />;
   }
 
   const readySchemes = readiness.filter((r) => r.ready_to_apply);
   const verifiedFieldCount = Object.keys(profile.verified_facts || {}).length;
-  const actionRequiredCount = apps.filter((a) => a.status === 'Action Required').length;
+  const verifiedDocCount = docs.filter((d) => d.verified_by_application_id).length;
+  const approvedAppsCount = apps.filter((a) => a.status === 'Approved').length;
+  const actionRequiredApps = apps.filter((a) => a.status === 'Action Required');
+  const unreadCount = notifications.filter((n) => !n.read_at).length;
+
+  const sortedReadiness = [...readiness]
+    .sort((a, b) => {
+      const scoreA = a.ready_to_apply ? 0 : a.outcome === 'Undetermined' ? 1 : 2;
+      const scoreB = b.ready_to_apply ? 0 : b.outcome === 'Undetermined' ? 1 : 2;
+      return scoreA - scoreB;
+    })
+    .slice(0, 4);
+
+  const primaryActionApp = actionRequiredApps[0];
+  const topReadyScheme = readySchemes[0];
+
+  const spotlightEyebrow = primaryActionApp
+    ? 'Action Required'
+    : readySchemes.length > 0
+      ? 'Ready to Apply'
+      : 'Citizen Locker';
+
+  const spotlightTitle = primaryActionApp
+    ? `${actionRequiredApps.length} application needs a correction`
+    : readySchemes.length > 0
+      ? `${readySchemes.length} ${readySchemes.length === 1 ? 'scheme' : 'schemes'} ready in 1 tap`
+      : 'Upload a document to unlock 1-tap schemes';
+
+  const spotlightDescription = primaryActionApp
+    ? `Update ${cleanSchemeTitle(primaryActionApp.service_name)} (${primaryActionApp.reference_number}) so your officer can complete verification.`
+    : readySchemes.length > 0
+      ? `${verifiedDocCount} officer-verified docs and ${verifiedFieldCount} verified facts auto-fill eligible forms without retyping.`
+      : 'Drop Aadhaar, Income, or Domicile once — Kinodoc extracts verified details and matches eligible public schemes.';
+
+  const spotlightCtaLabel = primaryActionApp
+    ? 'Review Now'
+    : topReadyScheme
+      ? '1-Tap Apply'
+      : 'Upload Document';
+
+  const spotlightCtaTo = primaryActionApp
+    ? `/citizen/applications/${primaryActionApp.id}`
+    : topReadyScheme
+      ? `/citizen/apply?service=${topReadyScheme.service.slug}`
+      : '/citizen/vault?preset=IDENTITY_PROOF';
+
+  const ageGenderLine = [
+    profile.computed_age != null ? `Age ${profile.computed_age}` : null,
+    profile.gender || null,
+    profile.district || profile.state || null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
-    <VStack gap={6}>
-      <HStack justify="between" align="center" wrap="wrap" gap={3}>
-        <VStack gap={1}>
-          <Heading level={2} weight="normal">
-            Welcome{profile.full_name ? `, ${profile.full_name}` : ''}
-          </Heading>
-          <Text color="secondary">
-            Upload your documents once, confirm your details in one tap, and apply to matched schemes.
-          </Text>
-        </VStack>
-        <HStack gap={2}>
-          <Button label="My Profile" variant="ghost" href="/citizen/profile" as={Link} />
-          <Button label="Open Locker" variant="primary" href="/citizen/vault" as={Link} />
+    <VStack data-boneyard="citizen-dashboard" gap={6}>
+      {/* Zone 1: Greeting Line + Midnight Navy Double-Bezel Spotlight */}
+      <VStack gap={4}>
+        <HStack justify="between" align="center" wrap="wrap" gap={2}>
+          <VStack gap={0}>
+            <Heading level={2} weight="medium">
+              Welcome{profile.full_name ? `, ${profile.full_name}` : ''}
+            </Heading>
+            <Text type="supporting" color="secondary">
+              {ageGenderLine || 'Verified single-source Citizen Card & Digital Locker'}
+            </Text>
+          </VStack>
+          <Link to="/citizen/profile" className="kd-inline-link">
+            <span>Citizen Card &amp; Consents</span>
+            <ArrowRight size={14} weight="bold" />
+          </Link>
         </HStack>
-      </HStack>
 
-      {/* Quick Upload Tiles (Payment-App Recognize-First Pattern) */}
-      <VStack gap={2}>
-        <Heading level={4}>Quick Upload &amp; Auto-Fill</Heading>
-        <Grid columns={{ minWidth: 200, max: 4 }} gap={3}>
-          {QUICK_UPLOAD_TILES.map((tile) => (
-            <Card key={tile.preset} padding={4}>
-              <VStack gap={2} justify="between" height="100%">
-                <HStack gap={2} align="center">
-                  {tile.icon}
-                  <Text weight="semibold">{tile.label}</Text>
-                </HStack>
-                <Text type="supporting" color="secondary">
-                  {tile.hint}
+        <SpotlightBanner
+          eyebrow={spotlightEyebrow}
+          title={spotlightTitle}
+          description={spotlightDescription}
+          ctaLabel={spotlightCtaLabel}
+          ctaTo={spotlightCtaTo}
+          stats={[
+            { label: 'Profile', value: `${profile.completeness_percent}%` },
+            { label: 'Documents', value: String(docs.length) },
+            { label: 'Verified Facts', value: String(verifiedFieldCount) },
+          ]}
+          secondaryAction={
+            <Link
+              to="/citizen/services"
+              style={{
+                fontSize: 13,
+                fontWeight: 600,
+                color: '#e2e8f0',
+                textDecoration: 'none',
+                padding: '6px 10px',
+              }}
+            >
+              Browse All Schemes
+            </Link>
+          }
+        />
+
+        {profile.completeness_percent < 100 || docs.length === 0 || profile.terms_accepted === false ? (
+          <div className="kd-surface-card" style={{ borderColor: 'rgba(0, 82, 255, 0.2)' }}>
+            <HStack justify="between" align="center" wrap="wrap" gap={3} padding={4}>
+              <VStack gap={0}>
+                <Text weight="semibold" style={{ fontSize: 14.5 }}>
+                  Complete your Citizen Locker setup
                 </Text>
-                <Button
-                  label="Upload"
-                  size="sm"
-                  variant="secondary"
-                  icon={<ArrowRight size={14} />}
-                  href={`/citizen/vault?preset=${tile.preset}`}
-                  as={Link}
-                />
+                <Text type="supporting" color="secondary">
+                  {!profile.terms_accepted
+                    ? 'Step 1: Review and agree to terms & sharing consent.'
+                    : profile.completeness_percent < 100
+                      ? 'Step 2: Add your profile photo and missing Citizen Card details.'
+                      : 'Step 3: Upload and verify your first identity or income document.'}
+                </Text>
               </VStack>
-            </Card>
-          ))}
-        </Grid>
+              <Link
+                to={
+                  profile.completeness_percent < 100 || profile.terms_accepted === false
+                    ? '/citizen/profile'
+                    : '/citizen/vault?preset=IDENTITY_PROOF'
+                }
+                className="kd-inline-link"
+              >
+                <span>
+                  {profile.completeness_percent < 100 || profile.terms_accepted === false
+                    ? 'Finish Profile Setup'
+                    : 'Verify First Document'}
+                </span>
+                <ArrowRight size={13} weight="bold" />
+              </Link>
+            </HStack>
+          </div>
+        ) : null}
       </VStack>
 
-      {/* Verified Identity Summary + Vault + Applications */}
-      <Grid columns={{ minWidth: 240, max: 3 }} gap={4}>
-        <Card padding={5}>
-          <VStack gap={3}>
-            <HStack justify="between" align="center">
-              <Text color="secondary">Citizen Card</Text>
-              <Badge
-                label={
-                  verifiedFieldCount > 0
-                    ? `${verifiedFieldCount} Officer-Verified`
-                    : `${profile.completeness_percent}% Complete`
-                }
-                variant={verifiedFieldCount > 0 ? 'success' : 'info'}
+      {/* Zone 2: PhonePe Circular Quick-Upload Bubbles + Inline Locker Strip */}
+      <div className="kd-surface-card">
+        <VStack gap={4} padding={5}>
+          <HStack justify="between" align="center" gap={2}>
+            <Text weight="semibold" style={{ fontSize: 15 }}>
+              Quick Upload &amp; Auto-Fill
+            </Text>
+            <Link to="/citizen/vault" className="kd-inline-link">
+              <span>Open Locker</span>
+              <ArrowRight size={13} weight="bold" />
+            </Link>
+          </HStack>
+
+          <div className="kd-action-grid-4">
+            {QUICK_UPLOAD_BUBBLES.map((item) => (
+              <ActionBubble
+                key={item.preset}
+                label={item.label}
+                tone={item.tone}
+                icon={item.icon}
+                to={`/citizen/vault?preset=${item.preset}`}
               />
-            </HStack>
-            <ProgressBar
-              label="Profile completeness"
-              isLabelHidden
-              value={profile.completeness_percent}
-              variant={profile.completeness_percent === 100 ? 'success' : 'accent'}
-            />
-            <Text type="supporting" color="secondary">
-              {profile.computed_age != null ? `Age ${profile.computed_age}` : 'DOB missing'} ·{' '}
-              {profile.gender || 'Gender unset'} ·{' '}
-              {profile.annual_income_inr != null
-                ? `INR ${profile.annual_income_inr.toLocaleString()}`
-                : 'Income unset'}
-            </Text>
-            <Button label="Edit card & consents" size="sm" variant="ghost" href="/citizen/profile" as={Link} />
-          </VStack>
-        </Card>
+            ))}
+          </div>
 
-        <Card padding={5}>
-          <VStack gap={2}>
-            <Text color="secondary">My Locker Docs</Text>
-            <Heading level={2} weight="normal">
-              <Text hasTabularNumbers type="inherit">
-                {docs.length}
+          <Divider />
+
+          <div className="kd-metric-strip">
+            <Link to="/citizen/profile" className="kd-metric-cell">
+              <HStack justify="between" align="center" gap={2}>
+                <Text type="supporting" color="secondary" weight="medium">
+                  Citizen Card
+                </Text>
+                <Text type="supporting" weight="semibold" hasTabularNumbers>
+                  {profile.completeness_percent}%
+                </Text>
+              </HStack>
+              <ProgressBar
+                label="Profile completeness"
+                isLabelHidden
+                value={profile.completeness_percent}
+                variant={profile.completeness_percent === 100 ? 'success' : 'accent'}
+              />
+              <Text type="supporting" color="secondary" maxLines={1}>
+                {profile.annual_income_inr != null
+                  ? `INR ${profile.annual_income_inr.toLocaleString()} · ${verifiedFieldCount} facts`
+                  : `${verifiedFieldCount} verified facts`}
               </Text>
-            </Heading>
-            <Text type="supporting" color="secondary">
-              {docs.filter((d) => d.verified_by_application_id).length} officer-verified ·{' '}
-              {docs.filter((d) => d.extraction?.review_status !== 'PENDING').length} confirmed
-            </Text>
-            <Button label="Manage locker" size="sm" variant="ghost" href="/citizen/vault" as={Link} />
-          </VStack>
-        </Card>
+            </Link>
 
-        <Card padding={5}>
-          <VStack gap={2}>
-            <Text color="secondary">Applications</Text>
-            <Heading level={2} weight="normal">
-              <Text hasTabularNumbers type="inherit">
-                {apps.length}
+            <Link to="/citizen/vault" className="kd-metric-cell">
+              <HStack justify="between" align="center" gap={2}>
+                <Text type="supporting" color="secondary" weight="medium">
+                  Locker Vault
+                </Text>
+                <CheckCircle size={15} weight="light" color="var(--color-text-success)" />
+              </HStack>
+              <Text weight="semibold" style={{ fontSize: 18 }} hasTabularNumbers>
+                {docs.length} Documents
               </Text>
-            </Heading>
-            <Text type="supporting" color="secondary">
-              {actionRequiredCount > 0
-                ? `${actionRequiredCount} requiring correction`
-                : `${readySchemes.length} schemes ready to apply`}
-            </Text>
-            <Button
-              label="Track status"
-              size="sm"
-              variant="ghost"
-              href="/citizen/applications"
-              as={Link}
-            />
-          </VStack>
-        </Card>
-      </Grid>
+              <Text type="supporting" color="secondary" maxLines={1}>
+                {verifiedDocCount} officer-verified · reuse anytime
+              </Text>
+            </Link>
 
-      {/* Schemes Ready for 1-Tap Apply */}
+            <Link to="/citizen/applications" className="kd-metric-cell">
+              <HStack justify="between" align="center" gap={2}>
+                <Text type="supporting" color="secondary" weight="medium">
+                  Applications
+                </Text>
+                <ClockCountdown size={15} weight="light" color="var(--color-accent)" />
+              </HStack>
+              <Text weight="semibold" style={{ fontSize: 18 }} hasTabularNumbers>
+                {apps.length} Tracked
+              </Text>
+              <Text type="supporting" color="secondary" maxLines={1}>
+                {actionRequiredApps.length > 0
+                  ? `${actionRequiredApps.length} awaiting fix`
+                  : `${approvedAppsCount} approved · ${readySchemes.length} ready`}
+              </Text>
+            </Link>
+          </div>
+        </VStack>
+      </div>
+
+      {/* Zone 3: Matched Schemes 2x2 Tinted Bento Grid */}
       <VStack gap={3}>
         <HStack justify="between" align="center" wrap="wrap" gap={2}>
           <HStack gap={2} align="center">
-            <Certificate size={18} />
-            <Heading level={4}>Schemes Matched to Your Locker</Heading>
+            <Text weight="semibold" style={{ fontSize: 16 }}>
+              Schemes Matched to Your Locker
+            </Text>
+            {readySchemes.length > 0 ? (
+              <Badge label={`${readySchemes.length} Ready`} variant="success" />
+            ) : null}
           </HStack>
-          <Button label="See all schemes" size="sm" variant="ghost" href="/citizen/services" as={Link} />
+          <Link to="/citizen/services" className="kd-inline-link">
+            <span>All {readiness.length} Schemes</span>
+            <ArrowRight size={13} weight="bold" />
+          </Link>
         </HStack>
-        <Grid columns={{ minWidth: 260, max: 3 }} gap={4}>
-          {readiness.slice(0, 3).map((item) => (
-            <Card key={item.service.id} padding={5}>
-              <VStack gap={2} justify="between" height="100%">
-                <VStack gap={1.5}>
-                  <HStack justify="between" align="center" gap={2}>
-                    <Badge
-                      label={item.ready_to_apply ? 'Ready to Apply' : item.outcome}
-                      variant={
-                        item.ready_to_apply
-                          ? 'success'
-                          : item.outcome === 'Not Eligible'
-                            ? 'error'
-                            : 'warning'
-                      }
-                    />
-                    <Text type="supporting" color="secondary">
-                      {item.matched_documents.filter((m) => m.status === 'READY').length}/
-                      {item.matched_documents.length} docs
+
+        <Grid
+          columns={{
+            minWidth: 280,
+            max: Math.min(Math.max(sortedReadiness.length, 1), 2),
+          }}
+          gap={4}
+        >
+          {sortedReadiness.map((item) => {
+            const matchedCount = item.matched_documents.filter((m) => m.status === 'READY').length;
+            const totalDocs = item.matched_documents.length;
+            const missingKeys = item.matched_documents
+              .filter((m) => m.status !== 'READY')
+              .map((m) => m.requirement_key);
+            const tileTone = item.ready_to_apply
+              ? 'mint'
+              : item.outcome === 'Not Eligible'
+                ? 'slate'
+                : 'blue';
+            const badgeVariant = item.ready_to_apply
+              ? 'success'
+              : item.outcome === 'Not Eligible'
+                ? 'error'
+                : 'warning';
+            const badgeLabel = item.ready_to_apply
+              ? 'Ready in 1 Tap'
+              : missingKeys.length > 0 && item.outcome !== 'Not Eligible'
+                ? `Needs ${missingKeys.length} Doc${missingKeys.length > 1 ? 's' : ''}`
+                : item.outcome;
+            const conciseSubtitle = item.ready_to_apply
+              ? `All ${matchedCount} required documents matched & verified in Locker.`
+              : missingKeys.length > 0 && item.outcome !== 'Not Eligible'
+                ? `Missing: ${formatDocList(missingKeys, 2)}`
+                : cleanSchemeTitle(item.summary);
+
+            return (
+              <BentoTile
+                key={item.service.id}
+                tone={tileTone}
+                title={cleanSchemeTitle(item.service.name)}
+                subtitle={conciseSubtitle}
+                to={`/citizen/apply?service=${item.service.slug}`}
+                badge={<Badge label={badgeLabel} variant={badgeVariant} />}
+                icon={getSchemeIcon(item.service.category)}
+                footer={
+                  <>
+                    <Text type="supporting" weight="semibold" hasTabularNumbers>
+                      {matchedCount}/{totalDocs} docs
                     </Text>
-                  </HStack>
-                  <Heading level={4}>{item.service.name}</Heading>
-                  <Text type="supporting" color="secondary">
-                    {item.summary}
-                  </Text>
-                </VStack>
-                <Button
-                  label={item.ready_to_apply ? '1-Tap Apply' : 'Check & Apply'}
-                  size="sm"
-                  variant={item.ready_to_apply ? 'primary' : 'secondary'}
-                  icon={<ArrowRight size={14} />}
-                  href={`/citizen/apply?service=${item.service.slug}`}
-                  as={Link}
-                />
-              </VStack>
-            </Card>
-          ))}
+                    <Text type="supporting" color="secondary">
+                      · {item.ready_to_apply ? '1-Tap Apply' : 'Check & Apply'}
+                    </Text>
+                  </>
+                }
+              />
+            );
+          })}
         </Grid>
       </VStack>
 
-      <Grid columns={{ minWidth: 320, max: 2 }} gap={6}>
-        <Card padding={6}>
-          <VStack gap={4}>
-            <HStack justify="between" align="center">
-              <Heading level={4}>Recent applications</Heading>
-              <Button label="New application" size="sm" variant="secondary" href="/citizen/apply" as={Link} />
-            </HStack>
-            {apps.length === 0 ? (
-              <Text color="secondary">No applications started yet.</Text>
-            ) : (
-              apps.slice(0, 4).map((app) => (
-                <HStack key={app.id} justify="between" align="center" wrap="wrap" gap={2}>
-                  <VStack gap={0.5}>
-                    <Link to={`/citizen/applications/${app.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
-                      <Text weight="semibold">{app.service_name}</Text>
-                    </Link>
-                    <Text type="supporting" color="secondary" className="kinodoc-mono">
-                      {app.reference_number}
-                    </Text>
-                  </VStack>
-                  <HStack gap={2} align="center">
+      {/* Zone 4: Recent Applications & Alerts (Hairline DataRow Containers) */}
+      <div className="kinodoc-split-2">
+        <div className="kd-surface-card">
+          <HStack justify="between" align="center" padding={4}>
+            <Text weight="semibold" style={{ fontSize: 15 }}>
+              Recent Applications
+            </Text>
+            <Link to="/citizen/applications" className="kd-inline-link">
+              <span>View all</span>
+              <ArrowRight size={13} weight="bold" />
+            </Link>
+          </HStack>
+          <Divider />
+          {apps.length === 0 ? (
+            <VStack gap={2} padding={5}>
+              <Text color="secondary">No applications submitted yet.</Text>
+              <Link to="/citizen/apply" className="kd-inline-link">
+                <span>Start your first 1-tap application</span>
+                <ArrowRight size={13} weight="bold" />
+              </Link>
+            </VStack>
+          ) : (
+            <VStack gap={0}>
+              {apps.slice(0, 4).map((app) => (
+                <DataRow
+                  key={app.id}
+                  to={`/citizen/applications/${app.id}`}
+                  leading={
+                    <span
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 10,
+                        backgroundColor:
+                          app.status === 'Approved'
+                            ? 'var(--kd-tile-mint)'
+                            : app.status === 'Action Required'
+                              ? 'var(--kd-tile-amber)'
+                              : 'var(--kd-tile-blue)',
+                        color:
+                          app.status === 'Approved'
+                            ? 'var(--color-text-success)'
+                            : app.status === 'Action Required'
+                              ? 'var(--kd-amber-ink)'
+                              : 'var(--color-accent)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {app.status === 'Action Required' ? (
+                        <WarningCircle size={16} weight="light" />
+                      ) : (
+                        <FileText size={16} weight="light" />
+                      )}
+                    </span>
+                  }
+                  title={cleanSchemeTitle(app.service_name)}
+                  subtitle={app.reference_number}
+                  trailing={
                     <Badge
                       label={app.status}
                       variant={
@@ -295,44 +521,58 @@ export function CitizenDashboardPage() {
                             : 'info'
                       }
                     />
-                    <Button label="Open" size="sm" variant="ghost" href={`/citizen/applications/${app.id}`} as={Link} />
-                  </HStack>
-                </HStack>
-              ))
-            )}
-          </VStack>
-        </Card>
+                  }
+                />
+              ))}
+            </VStack>
+          )}
+        </div>
 
-        <Card padding={6}>
-          <VStack gap={4}>
-            <Heading level={4}>Notifications</Heading>
-            {notifications.length === 0 ? (
-              <Text color="secondary">No notifications yet.</Text>
-            ) : (
-              notifications.slice(0, 4).map((n) => (
-                <VStack key={n.id} gap={0.5}>
-                  <HStack justify="between" align="center" gap={2}>
-                    <Link
-                      to={
-                        n.reference_id
-                          ? `/citizen/applications?ref=${encodeURIComponent(n.reference_id)}`
-                          : '/citizen/applications'
-                      }
-                      style={{ textDecoration: 'none', color: 'inherit' }}
-                    >
-                      <Text weight="semibold">{n.title}</Text>
-                    </Link>
-                    {!n.read_at ? <Badge label="New" variant="info" /> : null}
-                  </HStack>
-                  <Text type="supporting" color="secondary">
-                    {n.message}
-                  </Text>
-                </VStack>
-              ))
-            )}
-          </VStack>
-        </Card>
-      </Grid>
+        <div className="kd-surface-card">
+          <HStack justify="between" align="center" padding={4}>
+            <HStack gap={2} align="center">
+              <Text weight="semibold" style={{ fontSize: 15 }}>
+                Alerts &amp; Updates
+              </Text>
+              {unreadCount > 0 ? <Badge label={`${unreadCount} New`} variant="info" /> : null}
+            </HStack>
+            <Bell size={16} weight="light" color="var(--color-text-secondary)" />
+          </HStack>
+          <Divider />
+          {notifications.length === 0 ? (
+            <VStack padding={5}>
+              <Text color="secondary">All caught up — no notifications yet.</Text>
+            </VStack>
+          ) : (
+            <VStack gap={0}>
+              {notifications.slice(0, 4).map((n) => (
+                <DataRow
+                  key={n.id}
+                  to={
+                    n.reference_id
+                      ? `/citizen/applications?ref=${encodeURIComponent(n.reference_id)}`
+                      : '/citizen/applications'
+                  }
+                  leading={
+                    <span
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: 9999,
+                        backgroundColor: !n.read_at ? 'var(--kd-alert-dot)' : '#cbd5e1',
+                        flexShrink: 0,
+                      }}
+                    />
+                  }
+                  title={cleanSchemeTitle(n.title)}
+                  subtitle={cleanSchemeTitle(n.message)}
+                  trailing={!n.read_at ? <Badge label="New" variant="info" /> : undefined}
+                />
+              ))}
+            </VStack>
+          )}
+        </div>
+      </div>
     </VStack>
   );
 }

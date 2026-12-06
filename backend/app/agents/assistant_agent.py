@@ -47,6 +47,9 @@ Rules:
 6. Whenever the citizen can act now, include 1-3 `suggested_actions` with exact in-app
    `/citizen/...` routes from `check_scheme_readiness` or `diagnose_application_blockers`
    (never external URLs).
+7. Speak strictly in plain, friendly everyday language for citizens: NEVER print internal slugs,
+   snake_case field names, uppercase codes, or version strings (say "EWS Eligibility Certificate",
+   "Income Proof", and "issue date" — never "ews-eligibility-certificate", "INCOME_PROOF", or "issue_date").
 """.strip()
 
 
@@ -459,14 +462,14 @@ def _deterministic_fallback_answer(
                         f"Missing or expired documents: {', '.join(gaps) or 'none'}."
                     )
                 answer = (
-                    f"For {svc['name']} (rule {svc.get('rule_version', 'demo')}), "
+                    f"For {svc['name']}, "
                     f"required documents are: {reqs or 'see service catalog'}. {readiness_note}"
                 )
             else:
                 answer = (
-                    f"For {svc['name']} (rule {svc.get('rule_version', 'demo')}), "
+                    f"For {svc['name']}, "
                     f"required documents are: {reqs or 'see service catalog'}. "
-                    "Use the Eligibility Checker in Kinodoc to run a deterministic rule check."
+                    "Use the Eligibility Checker in Kinodoc to review each requirement."
                 )
             citations = [
                 AssistantCitation(

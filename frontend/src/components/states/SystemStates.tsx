@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { Skeleton as BoneyardSkeleton } from 'boneyard-js/react';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Center } from '@astryxdesign/core/Center';
 import { Heading } from '@astryxdesign/core/Heading';
-import { Skeleton } from '@astryxdesign/core/Skeleton';
+import { Skeleton as AstryxSkeleton } from '@astryxdesign/core/Skeleton';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import {
@@ -16,20 +17,30 @@ import {
   MagnifyingGlass,
 } from '@phosphor-icons/react';
 
-export function LoadingSkeleton({ rows = 3 }: { rows?: number }) {
+function FallbackSkeletonRows({ rows = 3 }: { rows?: number }) {
   return (
     <VStack gap={4} padding={4}>
-      <Skeleton width="35%" height={28} radius={2} />
+      <AstryxSkeleton width="35%" height={28} radius={2} />
       {Array.from({ length: rows }).map((_, idx) => (
         <Card key={idx} padding={5}>
           <VStack gap={3}>
-            <Skeleton width="45%" height={20} index={idx} />
-            <Skeleton width="85%" height={14} index={idx + 1} />
-            <Skeleton width="60%" height={14} index={idx + 2} />
+            <AstryxSkeleton width="45%" height={20} index={idx} />
+            <AstryxSkeleton width="85%" height={14} index={idx + 1} />
+            <AstryxSkeleton width="60%" height={14} index={idx + 2} />
           </VStack>
         </Card>
       ))}
     </VStack>
+  );
+}
+
+export function LoadingSkeleton({ rows = 3, name }: { rows?: number; name?: string }) {
+  const fallback = <FallbackSkeletonRows rows={rows} />;
+  if (!name) return fallback;
+  return (
+    <BoneyardSkeleton name={name} loading fallback={fallback} select="viewport">
+      {null}
+    </BoneyardSkeleton>
   );
 }
 

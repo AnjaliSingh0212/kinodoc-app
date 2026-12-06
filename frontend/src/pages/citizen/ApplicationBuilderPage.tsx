@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -12,9 +11,10 @@ import { Selector } from '@astryxdesign/core/Selector';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { Eye, UploadSimple } from '@phosphor-icons/react';
+import { CheckCircle, Eye, UploadSimple } from '@phosphor-icons/react';
 import { ApiError, apiRequest } from '../../api/client';
 import { DocumentPreviewDrawer } from '../../components/DocumentPreviewDrawer';
+import { BezelFrame, PillCtaButton } from '../../components/ui/KinodocPrimitives';
 import {
   ConfirmDialog,
   ErrorRetryCard,
@@ -26,6 +26,30 @@ import type {
   ServiceReadinessItem,
   ServiceSummary,
 } from '../../types/api';
+import {
+  cleanSchemeTitle,
+  formatDocKey,
+  formatFieldLabel,
+  formatRuleLabel,
+} from '../../utils/formatters';
+
+function buildPrefilledState(r: ServiceReadinessItem): {
+  fields: Record<string, string>;
+  attachments: Record<string, string>;
+} {
+  const fields: Record<string, string> = {};
+  for (const fieldKey of r.service.active_rule?.required_profile_fields || []) {
+    const val = r.prefilled_form?.[fieldKey];
+    fields[fieldKey] = val != null ? String(val) : '';
+  }
+  const attachments: Record<string, string> = {};
+  for (const m of r.matched_documents) {
+    if (m.status === 'READY' && m.document_id) {
+      attachments[m.requirement_key] = m.document_id;
+    }
+  }
+  return { fields, attachments };
+}
 
 export function ApplicationBuilderPage() {
   const [searchParams] = useSearchParams();
@@ -55,62 +79,94 @@ export function ApplicationBuilderPage() {
     status: string;
   } | null>(null);
 
-  async function loadReadinessForSlug(slug: string) {
-    setReadinessLoading(true);
-    try {
-      const r = await apiRequest<ServiceReadinessItem>(`/services/${slug}/readiness`);
-      setReadiness(r);
-      const nextFields: Record<string, string> = {};
-      for (const fieldKey of r.service.active_rule?.required_profile_fields || []) {
-        const val = r.prefilled_form?.[fieldKey];
-        nextFields[fieldKey] = val != null ? String(val) : '';
-      }
-      setFormFields(nextFields);
+  const requestedSlug = searchParams.get('service');
 
-      const nextAttachments: Record<string, string> = {};
-      for (const m of r.matched_documents) {
-        if (m.status === 'READY' && m.document_id) {
-          nextAttachments[m.requirement_key] = m.document_id;
-        }
-      }
-      setAttachments(nextAttachments);
-    } catch {
-      setReadiness(null);
-    } finally {
-      setReadinessLoading(false);
-    }
-  }
+  const fetchInitialSnapshot = useCallback(async () => {
+    const [svcRes, docRes] = await Promise.all([
+      apiRequest<{ items: ServiceSummary[] }>('/services'),
+      apiRequest<{ items: DocumentSummary[] }>('/documents'),
+    ]);
+    const initialSlug = requestedSlug || svcRes.items[0]?.slug || 'income-certificate';
+    const initialReadiness = await apiRequest<ServiceReadinessItem>(
+      `/services/${initialSlug}/readiness`,
+    ).catch(() => null);
+    return {
+      services: svcRes.items,
+      docs: docRes.items,
+      initialSlug,
+      initialReadiness,
+    };
+  }, [requestedSlug]);
 
-  async function loadInitial() {
+  const applyInitialSnapshot = useCallback(
+    (snap: {
+      services: ServiceSummary[];
+      docs: DocumentSummary[];
+      initialSlug: string;
+      initialReadiness: ServiceReadinessItem | null;
+    }) => {
+      setServices(snap.services);
+      setDocs(snap.docs);
+      setSelectedSlug(snap.initialSlug);
+      setReadiness(snap.initialReadiness);
+      if (snap.initialReadiness) {
+        const prefilled = buildPrefilledState(snap.initialReadiness);
+        setFormFields(prefilled.fields);
+        setAttachments(prefilled.attachments);
+      } else {
+        setFormFields({});
+        setAttachments({});
+      }
+    },
+    [],
+  );
+
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [svcRes, docRes] = await Promise.all([
-        apiRequest<{ items: ServiceSummary[] }>('/services'),
-        apiRequest<{ items: DocumentSummary[] }>('/documents'),
-      ]);
-      setServices(svcRes.items);
-      setDocs(docRes.items);
-      const initialSlug = searchParams.get('service') || svcRes.items[0]?.slug || 'income-certificate';
-      setSelectedSlug(initialSlug);
-      await loadReadinessForSlug(initialSlug);
+      applyInitialSnapshot(await fetchInitialSnapshot());
     } catch {
       setError('Could not load schemes or vault documents.');
     } finally {
       setLoading(false);
     }
-  }
+  }, [applyInitialSnapshot, fetchInitialSnapshot]);
 
   useEffect(() => {
-    void loadInitial();
-  }, []);
+    let active = true;
+    void fetchInitialSnapshot()
+      .then((snap) => {
+        if (active) applyInitialSnapshot(snap);
+      })
+      .catch(() => {
+        if (active) setError('Could not load schemes or vault documents.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [applyInitialSnapshot, fetchInitialSnapshot]);
 
   async function handleSelectScheme(nextSlug: string) {
     setSelectedSlug(nextSlug);
     setDraftId(null);
     setExistingConflict(null);
     setError(null);
-    await loadReadinessForSlug(nextSlug);
+    setReadinessLoading(true);
+    try {
+      const r = await apiRequest<ServiceReadinessItem>(`/services/${nextSlug}/readiness`);
+      setReadiness(r);
+      const prefilled = buildPrefilledState(r);
+      setFormFields(prefilled.fields);
+      setAttachments(prefilled.attachments);
+    } catch {
+      setReadiness(null);
+    } finally {
+      setReadinessLoading(false);
+    }
   }
 
   async function submitCheckout() {
@@ -189,23 +245,24 @@ export function ApplicationBuilderPage() {
     }
   }
 
-  if (loading) return <LoadingSkeleton rows={3} />;
-  if (error && services.length === 0) return <ErrorRetryCard message={error} onRetry={loadInitial} />;
+  if (loading) return <LoadingSkeleton name="application-builder" rows={3} />;
+  if (error && services.length === 0) return <ErrorRetryCard message={error} onRetry={handleRetry} />;
 
-  const currentService = readiness?.service || services.find((s) => s.slug === selectedSlug) || services[0];
+  const currentService =
+    readiness?.service || services.find((s) => s.slug === selectedSlug) || services[0];
   const requiredFields = currentService?.active_rule?.required_profile_fields || [];
   const requiredDocs = currentService?.active_rule?.required_documents || [];
   const docsById = new Map(docs.map((d) => [d.id, d]));
+  const verifiedReusedCount = Object.keys(readiness?.verified_fields || {}).length;
 
   return (
-    <VStack gap={6}>
+    <VStack data-boneyard="application-builder" gap={5}>
       <VStack gap={1}>
-        <Heading level={2} weight="normal">
-          1-Screen Scheme Checkout
+        <Heading level={2} weight="medium">
+          1-Tap Scheme Checkout
         </Heading>
         <Text color="secondary">
-          Requirements, profile fields, and matching locker documents are auto-detected below. Preview
-          any document, confirm consent, and submit in one step.
+          Review prefilled details and auto-matched locker proofs, confirm consent, and submit in one step.
         </Text>
       </VStack>
 
@@ -222,8 +279,9 @@ export function ApplicationBuilderPage() {
         </Banner>
       ) : null}
 
-      <Card padding={6}>
-        <VStack gap={5}>
+      {/* Scheme Selector & Readiness Banner */}
+      <div className="kd-surface-card">
+        <VStack gap={4} padding={5}>
           <HStack justify="between" align="end" wrap="wrap" gap={3}>
             <Selector
               label="Selected government scheme"
@@ -233,7 +291,7 @@ export function ApplicationBuilderPage() {
               }}
               options={services.map((s) => ({
                 value: s.slug,
-                label: `${s.name} (${s.active_rule?.version || 'v1.0'})`,
+                label: `${cleanSchemeTitle(s.name)} (${s.active_rule?.version || 'v1.0'})`,
               }))}
             />
             {readiness ? (
@@ -251,33 +309,40 @@ export function ApplicationBuilderPage() {
           </HStack>
 
           {readinessLoading ? (
-            <Text color="secondary">Checking requirements and matching locker documents...</Text>
+            <Text color="secondary">Checking rules and matching locker documents...</Text>
           ) : readiness ? (
-            <>
-              <Banner
-                status={
-                  readiness.ready_to_apply
-                    ? 'success'
-                    : readiness.outcome === 'Not Eligible'
-                      ? 'error'
-                      : 'warning'
-                }
-                title={readiness.summary}
-                description={
-                  readiness.missing_items.length > 0
-                    ? readiness.missing_items.map((m) => m.reason).join(' | ')
-                    : 'All required fields and matching documents are pre-populated below.'
-                }
-                collapsible={false}
-              />
+            <Banner
+              status={
+                readiness.ready_to_apply
+                  ? 'success'
+                  : readiness.outcome === 'Not Eligible'
+                    ? 'error'
+                    : 'warning'
+              }
+              title={formatRuleLabel(readiness.summary)}
+              description={
+                readiness.missing_items.length > 0
+                  ? readiness.missing_items.map((m) => formatRuleLabel(m.reason)).join(' · ')
+                  : 'All required fields and matching documents are pre-populated below.'
+              }
+              collapsible={false}
+            />
+          ) : null}
+        </VStack>
+      </div>
 
-              <Divider />
-
+      {!readinessLoading && readiness ? (
+        <>
+          {/* Step 1: Prefilled Fields */}
+          <div className="kd-surface-card">
+            <VStack gap={4} padding={5}>
               <HStack justify="between" align="center" wrap="wrap" gap={2}>
-                <Heading level={4}>1. Prefilled Applicant Information</Heading>
+                <Text weight="semibold" style={{ fontSize: 15 }}>
+                  1. Prefilled Applicant Information
+                </Text>
                 <Badge
-                  label={`${Object.keys(readiness.verified_fields || {}).length} Officer-Verified Reused`}
-                  variant={Object.keys(readiness.verified_fields || {}).length > 0 ? 'success' : 'neutral'}
+                  label={`${verifiedReusedCount} Officer-Verified Reused`}
+                  variant={verifiedReusedCount > 0 ? 'success' : 'neutral'}
                 />
               </HStack>
 
@@ -287,118 +352,133 @@ export function ApplicationBuilderPage() {
                   return (
                     <VStack key={fieldKey} gap={1}>
                       <TextInput
-                        label={fieldKey.replace(/_/g, ' ')}
+                        label={formatFieldLabel(fieldKey)}
                         value={formFields[fieldKey] || ''}
                         onChange={(v) => setFormFields((prev) => ({ ...prev, [fieldKey]: v }))}
                         isRequired
                       />
                       {verifiedInfo ? (
-                        <Text type="supporting" color="secondary">
-                          Verified via {verifiedInfo.reference_number} ({verifiedInfo.officer_badge})
-                        </Text>
+                        <HStack gap={1} align="center">
+                          <CheckCircle size={13} weight="fill" color="var(--color-text-success)" />
+                          <Text type="supporting" style={{ color: 'var(--color-text-success)' }}>
+                            Verified via {verifiedInfo.reference_number} ({verifiedInfo.officer_badge})
+                          </Text>
+                        </HStack>
                       ) : null}
                     </VStack>
                   );
                 })}
               </Grid>
+            </VStack>
+          </div>
 
-              <Divider />
+          {/* Step 2: Hairline Attachment Selector Rows */}
+          <div className="kd-surface-card">
+            <HStack justify="between" align="center" padding={4}>
+              <Text weight="semibold" style={{ fontSize: 15 }}>
+                2. Matched Locker Documents ({requiredDocs.length})
+              </Text>
+              <Text type="supporting" color="secondary">
+                Preview or swap any document
+              </Text>
+            </HStack>
+            <Divider />
 
-              <Heading level={4}>2. Matched Locker Documents (With Preview)</Heading>
-              <VStack gap={3}>
-                {requiredDocs.map((reqKey) => {
-                  const selectedId = attachments[reqKey] || '';
-                  const selectedSummary = selectedId ? docsById.get(selectedId) || null : null;
-                  const matchMeta = readiness.matched_documents.find(
-                    (m) => m.requirement_key === reqKey,
-                  );
-                  return (
-                    <Card key={reqKey} padding={4} variant="muted">
-                      <HStack justify="between" align="end" wrap="wrap" gap={3}>
-                        <VStack gap={1} style={{ flex: '1 1 260px' }}>
-                          <HStack gap={2} align="center" wrap="wrap">
-                            <Text weight="semibold">{reqKey.replace(/_/g, ' ')}</Text>
-                            {selectedSummary?.verified_by_application_id ||
-                            matchMeta?.is_officer_verified ? (
-                              <Badge label="Officer-Verified" variant="success" />
-                            ) : selectedSummary ? (
-                              <Badge label="Auto-Matched" variant="info" />
-                            ) : (
-                              <Badge label={matchMeta?.status || 'MISSING'} variant="warning" />
-                            )}
-                            {matchMeta?.review_status === 'PENDING' ? (
-                              <Badge label="Needs Confirm" variant="warning" />
-                            ) : null}
-                            {matchMeta?.is_blurry && matchMeta?.review_status !== 'CORRECTED' ? (
-                              <Badge label="Blurry Scan" variant="warning" />
-                            ) : null}
-                          </HStack>
-                          <Selector
-                            label={`Document for ${reqKey}`}
-                            isLabelHidden
-                            value={selectedId}
-                            onChange={(v) =>
-                              setAttachments((prev) => ({ ...prev, [reqKey]: v || '' }))
-                            }
-                            placeholder="Select or upload matching document..."
-                            options={docs.map((d) => ({
-                              value: d.id,
-                              label: `${d.custom_label || d.document_subtype || d.original_filename} (${d.document_type})`,
-                            }))}
-                          />
-                        </VStack>
-
-                        <HStack gap={2} align="center">
-                          {selectedSummary ? (
-                            <Button
-                              label="Preview doc"
-                              size="sm"
-                              variant="secondary"
-                              icon={<Eye size={14} />}
-                              onClick={() => setPreviewDoc(selectedSummary)}
-                            />
-                          ) : null}
-                          <Button
-                            label="Upload new"
-                            size="sm"
-                            variant="ghost"
-                            icon={<UploadSimple size={14} />}
-                            href={`/citizen/vault?preset=${reqKey}`}
-                            as={Link}
-                          />
-                        </HStack>
+            <VStack gap={0}>
+              {requiredDocs.map((reqKey) => {
+                const selectedId = attachments[reqKey] || '';
+                const selectedSummary = selectedId ? docsById.get(selectedId) || null : null;
+                const matchMeta = readiness.matched_documents.find(
+                  (m) => m.requirement_key === reqKey,
+                );
+                return (
+                  <div key={reqKey} className="kd-data-row" style={{ flexWrap: 'wrap', padding: 16 }}>
+                    <VStack gap={2} style={{ flex: '1 1 300px' }}>
+                      <HStack gap={2} align="center" wrap="wrap">
+                        <Text weight="semibold">{formatDocKey(reqKey)}</Text>
+                        {selectedSummary?.verified_by_application_id || matchMeta?.is_officer_verified ? (
+                          <Badge label="Officer-Verified" variant="success" />
+                        ) : selectedSummary ? (
+                          <Badge label="Auto-Matched" variant="info" />
+                        ) : (
+                          <Badge label={matchMeta?.status || 'MISSING'} variant="warning" />
+                        )}
+                        {matchMeta?.review_status === 'PENDING' ? (
+                          <Badge label="Needs Confirm" variant="warning" />
+                        ) : null}
+                        {matchMeta?.is_blurry && matchMeta?.review_status !== 'CORRECTED' ? (
+                          <Badge label="Blurry Scan" variant="warning" />
+                        ) : null}
                       </HStack>
-                    </Card>
-                  );
-                })}
-              </VStack>
 
-              <Divider />
+                      <Selector
+                        label={`Document for ${formatDocKey(reqKey)}`}
+                        isLabelHidden
+                        value={selectedId}
+                        onChange={(v) =>
+                          setAttachments((prev) => ({ ...prev, [reqKey]: v || '' }))
+                        }
+                        placeholder="Select or upload matching document..."
+                        options={docs.map((d) => ({
+                          value: d.id,
+                          label: `${d.custom_label || d.document_subtype || d.original_filename} (${formatDocKey(d.document_type)})`,
+                        }))}
+                      />
+                    </VStack>
 
+                    <HStack gap={2} align="center">
+                      {selectedSummary ? (
+                        <Button
+                          label="Preview"
+                          size="sm"
+                          variant="secondary"
+                          icon={<Eye size={14} weight="light" />}
+                          onClick={() => setPreviewDoc(selectedSummary)}
+                        />
+                      ) : null}
+                      <Button
+                        label="Upload new"
+                        size="sm"
+                        variant="ghost"
+                        icon={<UploadSimple size={14} weight="light" />}
+                        href={`/citizen/vault?preset=${reqKey}`}
+                        as={Link}
+                      />
+                    </HStack>
+                  </div>
+                );
+              })}
+            </VStack>
+          </div>
+
+          {/* Step 3: Double-Bezel Consent & Final Checkout Tray */}
+          <BezelFrame>
+            <VStack gap={4} padding={5}>
               <CheckboxInput
                 label="I consent to reuse my verified Kinodoc locker details and documents for this application"
-                description="Consent is logged per application and can be revoked anytime from My Profile."
+                description="Consent is logged per application and can be revoked anytime from Citizen Card & Consents."
                 value={consentConfirmed}
                 onChange={setConsentConfirmed}
                 isRequired
               />
 
+              <Divider />
+
               <HStack justify="between" align="center" wrap="wrap" gap={3}>
-                <Text type="supporting" color="secondary">
-                  Completeness, rule checks, and preliminary officer co-pilot run automatically on submit.
+                <Text type="supporting" color="secondary" style={{ maxWidth: 500 }}>
+                  Document completeness and official eligibility checks run automatically right after submission.
                 </Text>
-                <Button
-                  label={busy ? 'Submitting...' : 'Confirm & submit application'}
-                  variant="primary"
-                  isLoading={busy}
-                  isDisabled={!consentConfirmed}
+                <PillCtaButton
+                  label={busy ? 'Submitting...' : 'Confirm & Submit'}
+                  variant="accent"
+                  isDisabled={!consentConfirmed || busy}
                   onClick={() => setConfirmSubmitOpen(true)}
                 />
               </HStack>
-            </>
-          ) : null}
-        </VStack>
-      </Card>
+            </VStack>
+          </BezelFrame>
+        </>
+      ) : null}
 
       <ConfirmDialog
         isOpen={confirmSubmitOpen}

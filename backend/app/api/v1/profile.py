@@ -47,6 +47,12 @@ def _build_profile_response(
     computed_age = (
         _compute_age(profile.date_of_birth, date.today()) if profile.date_of_birth else None
     )
+    extra = dict(profile.extra_attributes_json or {})
+    active_terms = next(
+        (c for c in consents if c.scope == "account_terms" and c.revoked_at is None),
+        None,
+    )
+    terms_accepted_at = active_terms.granted_at if active_terms else None
     return CitizenProfileResponse(
         id=profile.id,
         citizen_id=profile.citizen_id,
@@ -63,6 +69,9 @@ def _build_profile_response(
         pincode=profile.pincode,
         residency_years=profile.residency_years,
         preferred_language=profile.preferred_language,
+        avatar_url=extra.get("avatar_url"),
+        terms_accepted=bool(active_terms is not None or extra.get("terms_accepted_at")),
+        terms_accepted_at=terms_accepted_at,
         completeness_percent=pct,
         missing_fields=missing,
         verified_facts=dict(profile.verified_facts_json or {}),
@@ -122,6 +131,46 @@ async def update_my_profile(
     profile, consents = await _load_profile_and_consents(db, current_user.citizen.id)
 
     updates = payload.model_dump(exclude_unset=True)
+    _unset = object()
+    avatar_update = updates.pop("avatar_url", _unset)
+    accept_terms = updates.pop("accept_terms", None)
+
+    if avatar_update is not _unset:
+        extra = dict(profile.extra_attributes_json or {})
+        if avatar_update:
+            allowed_prefix = (
+                avatar_update.startswith("preset:")
+                or avatar_update.startswith("data:image/png;base64,")
+                or avatar_update.startswith("data:image/jpeg;base64,")
+                or avatar_update.startswith("data:image/webp;base64,")
+            )
+            if not allowed_prefix:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Unsupported profile image format. Use PNG, JPEG, WebP, or a preset avatar.",
+                )
+            extra["avatar_url"] = avatar_update
+        else:
+            extra.pop("avatar_url", None)
+        profile.extra_attributes_json = extra
+
+    if accept_terms is True:
+        has_active_terms = any(
+            c.scope == "account_terms" and c.revoked_at is None for c in consents
+        )
+        if not has_active_terms:
+            new_consent = ConsentRecord(
+                citizen_id=current_user.citizen.id,
+                scope="account_terms",
+                consent_text="Accepted Kinodoc terms of use and citizen locker sharing consent.",
+                channel="web",
+            )
+            db.add(new_consent)
+            consents.insert(0, new_consent)
+        extra = dict(profile.extra_attributes_json or {})
+        extra["terms_accepted_at"] = datetime.now(UTC).isoformat()
+        profile.extra_attributes_json = extra
+
     verified = dict(profile.verified_facts_json or {})
     invalidated_fields: list[str] = []
     for field_name, val in updates.items():

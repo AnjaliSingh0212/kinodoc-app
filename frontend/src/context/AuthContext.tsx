@@ -1,11 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   apiRequest,
   getStoredToken,
@@ -13,26 +6,18 @@ import {
   setStoredToken,
 } from '../api/client';
 import type { TokenResponse, UserSummary } from '../types/api';
+import { AuthContext, type RegisterInput } from './authState';
 
-interface RegisterInput {
-  email: string;
-  password: string;
-  phone?: string;
-  full_name?: string;
-  preferred_language?: 'en' | 'hi' | 'mr';
-  accepted_terms: boolean;
+async function fetchActiveUser(): Promise<UserSummary | null> {
+  const token = getStoredToken();
+  if (!token) return null;
+  try {
+    return await apiRequest<UserSummary>('/auth/me');
+  } catch {
+    setStoredToken(null);
+    return null;
+  }
 }
-
-interface AuthContextValue {
-  user: UserSummary | null;
-  isLoading: boolean;
-  login: (email: string, password: string) => Promise<UserSummary>;
-  register: (payload: RegisterInput) => Promise<UserSummary>;
-  logout: () => Promise<void>;
-  refreshMe: () => Promise<void>;
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserSummary | null>(null);
@@ -44,26 +29,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshMe = useCallback(async () => {
-    const token = getStoredToken();
-    if (!token) {
-      setUser(null);
-      setIsLoading(false);
-      return;
-    }
-    try {
-      const me = await apiRequest<UserSummary>('/auth/me');
-      setUser(me);
-    } catch {
-      clearSession();
-    } finally {
-      setIsLoading(false);
-    }
-  }, [clearSession]);
+    const me = await fetchActiveUser();
+    setUser(me);
+    setIsLoading(false);
+  }, []);
 
   useEffect(() => {
     registerUnauthorizedHandler(clearSession);
-    void refreshMe();
-  }, [clearSession, refreshMe]);
+    let active = true;
+    void fetchActiveUser()
+      .then((me) => {
+        if (active) setUser(me);
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [clearSession]);
 
   const login = useCallback(async (email: string, password: string) => {
     const res = await apiRequest<TokenResponse>('/auth/login', {
@@ -102,12 +86,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error('useAuth must be used inside AuthProvider');
-  }
-  return ctx;
 }

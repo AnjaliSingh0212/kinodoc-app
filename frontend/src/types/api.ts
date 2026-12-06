@@ -76,6 +76,9 @@ export interface CitizenProfileResponse {
   pincode: string | null;
   residency_years: number | null;
   preferred_language: string;
+  avatar_url?: string | null;
+  terms_accepted?: boolean;
+  terms_accepted_at?: string | null;
   completeness_percent: number;
   missing_fields: string[];
   verified_facts: Record<

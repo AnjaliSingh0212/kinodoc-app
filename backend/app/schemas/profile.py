@@ -19,6 +19,8 @@ class ProfileUpdateRequest(BaseModel):
     pincode: str | None = Field(default=None, max_length=12)
     residency_years: int | None = Field(default=None, ge=0, le=120)
     preferred_language: str | None = Field(default=None, pattern="^(en|hi|mr)$")
+    avatar_url: str | None = Field(default=None, max_length=350000)
+    accept_terms: bool | None = None
 
 
 class ApplyExtractionRequest(BaseModel):
@@ -68,6 +70,9 @@ class CitizenProfileResponse(BaseModel):
     pincode: str | None
     residency_years: int | None
     preferred_language: str
+    avatar_url: str | None = None
+    terms_accepted: bool = True
+    terms_accepted_at: datetime | None = None
     completeness_percent: int
     missing_fields: list[str]
     verified_facts: dict[str, Any] = Field(default_factory=dict)

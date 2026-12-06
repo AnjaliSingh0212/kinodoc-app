@@ -1,31 +1,57 @@
-# Environments & secrets
+# Environments & secrets (keep .env.example template tracked)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+*.pem
+*.key
 
-# Python
+# Python & Backend artifacts
 __pycache__/
 *.py[cod]
+*$py.class
 *.egg-info/
+.eggs/
+build/
 .venv/
 venv/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
 
-# Node / Frontend
+# Node / Frontend packages & build caches
 node_modules/
 dist/
+dist-ssr/
 .vite/
+.boneyard/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
 
-# Private runtime storage & agent state
+# Private runtime storage, bundles, & large media exports
 storage/
 backend/storage/
 share_package/
+exports/
+*.mp4
+*.webm
 *.log
 
-# Excluded docs, tests, and PowerShell/setup scripts
-docs/
-backend/tests/
-*.ps1
+# One-off scratch templates & repo bootstrap helpers
+docs/generated-page*.html
 setup_and_push_github.bat
+setup_and_push_github.ps1
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.tmp
+*.bak
 PRD*

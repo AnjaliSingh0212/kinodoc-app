@@ -1,28 +1,43 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
-import { ArrowClockwise } from '@phosphor-icons/react';
+import {
+  ArrowClockwise,
+  ArrowLeft,
+  ArrowSquareOut,
+  CheckCircle,
+  ShieldCheck,
+  Sparkle,
+  WarningCircle,
+  XCircle,
+} from '@phosphor-icons/react';
 import { ApiError, apiRequest, fetchAuthorizedBlobUrl } from '../../api/client';
+import { BezelFrame, DataRow, PillCtaButton } from '../../components/ui/KinodocPrimitives';
 import {
   ConfirmDialog,
   ErrorRetryCard,
   LoadingSkeleton,
 } from '../../components/states/SystemStates';
 import type { ApplicationAttachmentSummary, OfficerWorkspacePayload } from '../../types/api';
+import {
+  cleanSchemeTitle,
+  formatDocKey,
+  formatFieldLabel,
+  formatRuleLabel,
+} from '../../utils/formatters';
 
 export function OfficerReviewWorkspace() {
   const { id } = useParams<{ id: string }>();
   const [workspace, setWorkspace] = useState<OfficerWorkspacePayload | null>(null);
   const [activeDoc, setActiveDoc] = useState<ApplicationAttachmentSummary | null>(null);
-  const [docUrl, setDocUrl] = useState<string | null>(null);
+  const [docBlobEntry, setDocBlobEntry] = useState<{ key: string; url: string } | null>(null);
 
   const [remarks, setRemarks] = useState('');
   const [pendingAction, setPendingAction] = useState<
@@ -32,12 +47,16 @@ export function OfficerReviewWorkspace() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  async function loadWorkspace() {
+  const fetchWorkspaceSnapshot = useCallback(async (appId: string) => {
+    return apiRequest<OfficerWorkspacePayload>(`/officer/applications/${appId}`);
+  }, []);
+
+  const refreshWorkspace = useCallback(async () => {
     if (!id) return;
     setLoading(true);
     setError(null);
     try {
-      const ws = await apiRequest<OfficerWorkspacePayload>(`/officer/applications/${id}`);
+      const ws = await fetchWorkspaceSnapshot(id);
       setWorkspace(ws);
       if (ws.application.attachments.length > 0) {
         setActiveDoc(ws.application.attachments[0]);
@@ -47,30 +66,63 @@ export function OfficerReviewWorkspace() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [fetchWorkspaceSnapshot, id]);
 
   useEffect(() => {
-    void loadWorkspace();
-  }, [id]);
+    if (!id) return;
+    let active = true;
+    void fetchWorkspaceSnapshot(id)
+      .then((ws) => {
+        if (!active) return;
+        setWorkspace(ws);
+        if (ws.application.attachments.length > 0) {
+          setActiveDoc(ws.application.attachments[0]);
+        }
+      })
+      .catch(() => {
+        if (active) setError('Could not load officer review workspace.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchWorkspaceSnapshot, id]);
+
+  const activeDocId = activeDoc?.document_id ?? null;
+  const blobKey = id && activeDocId ? `${id}:${activeDocId}` : null;
 
   useEffect(() => {
     let urlToRevoke: string | null = null;
-    if (!id || !activeDoc) {
-      setDocUrl(null);
-      return;
-    }
-    void fetchAuthorizedBlobUrl(
-      `/officer/applications/${id}/documents/${activeDoc.document_id}/file`,
-    )
+    let cancelled = false;
+    if (!id || !activeDocId || !blobKey) return;
+
+    void fetchAuthorizedBlobUrl(`/officer/applications/${id}/documents/${activeDocId}/file`)
       .then((url) => {
+        if (cancelled) {
+          URL.revokeObjectURL(url);
+          return;
+        }
         urlToRevoke = url;
-        setDocUrl(url);
+        setDocBlobEntry({ key: blobKey, url });
       })
-      .catch(() => setDocUrl(null));
+      .catch(() => {
+        if (!cancelled) {
+          setDocBlobEntry((prev) => (prev?.key === blobKey ? null : prev));
+        }
+      });
+
     return () => {
-      if (urlToRevoke) URL.revokeObjectURL(urlToRevoke);
+      cancelled = true;
+      if (urlToRevoke) {
+        const toRevoke = urlToRevoke;
+        window.setTimeout(() => URL.revokeObjectURL(toRevoke), 1000);
+      }
     };
-  }, [id, activeDoc?.document_id]);
+  }, [activeDocId, blobKey, id]);
+
+  const docUrl = docBlobEntry && blobKey && docBlobEntry.key === blobKey ? docBlobEntry.url : null;
 
   async function handleClaim() {
     if (!id) return;
@@ -78,7 +130,7 @@ export function OfficerReviewWorkspace() {
     setError(null);
     try {
       await apiRequest(`/officer/applications/${id}/claim`, { method: 'POST' });
-      await loadWorkspace();
+      await refreshWorkspace();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not claim application.');
     } finally {
@@ -92,7 +144,7 @@ export function OfficerReviewWorkspace() {
     setError(null);
     try {
       await apiRequest(`/officer/applications/${id}/copilot`, { method: 'POST' });
-      await loadWorkspace();
+      await refreshWorkspace();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not refresh AI findings.');
     } finally {
@@ -105,7 +157,7 @@ export function OfficerReviewWorkspace() {
     setError(null);
     try {
       await apiRequest('/officer/workflows/retry-failed', { method: 'POST' });
-      await loadWorkspace();
+      await refreshWorkspace();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Workflow retry failed.');
     } finally {
@@ -131,7 +183,7 @@ export function OfficerReviewWorkspace() {
       }
       setPendingAction(null);
       setRemarks('');
-      await loadWorkspace();
+      await refreshWorkspace();
     } catch (err) {
       setPendingAction(null);
       setError(err instanceof ApiError ? err.message : 'Action failed.');
@@ -140,44 +192,62 @@ export function OfficerReviewWorkspace() {
     }
   }
 
-  if (loading) return <LoadingSkeleton rows={4} />;
-  if (error && !workspace) return <ErrorRetryCard message={error} onRetry={loadWorkspace} />;
+  if (loading) return <LoadingSkeleton name="officer-workspace" rows={4} />;
+  if (error && !workspace) return <ErrorRetryCard message={error} onRetry={refreshWorkspace} />;
   if (!workspace) return null;
 
   const { application: app, latest_eligibility: elig, workflow_events: wfEvents } = workspace;
   const ai = app.ai_findings;
   const isTerminal = app.status === 'Approved' || app.status === 'Rejected';
+  const formEntries = Object.entries(app.form_data || {});
+  const ocrEntries = activeDoc?.document?.extraction?.normalized_data
+    ? Object.entries(activeDoc.document.extraction.normalized_data)
+    : [];
+  const verifiedReusedCount =
+    workspace.citizen_profile?.verified_facts_json &&
+    typeof workspace.citizen_profile.verified_facts_json === 'object'
+      ? Object.keys(workspace.citizen_profile.verified_facts_json as Record<string, unknown>).length
+      : 0;
 
   return (
-    <VStack gap={5}>
+    <VStack data-boneyard="officer-workspace" gap={5}>
       <HStack justify="between" align="center" wrap="wrap" gap={3}>
-        <VStack gap={0.5}>
-          <HStack gap={2} align="center">
-            <Button label="Back to queue" size="sm" variant="ghost" href="/officer/queue" as={Link} />
-            <Badge label={app.status} variant="info" />
+        <VStack gap={1}>
+          <HStack gap={2} align="center" wrap="wrap">
+            <Button
+              label="Back to queue"
+              size="sm"
+              variant="ghost"
+              icon={<ArrowLeft size={14} weight="light" />}
+              href="/officer/queue"
+              as={Link}
+            />
+            <Badge label={app.status} variant={app.status === 'Approved' ? 'success' : 'info'} />
             {ai?.fast_track_eligible ? <Badge label="Green-Lane" variant="success" /> : null}
             {app.issued_document_id ? (
               <Button
-                label="Public Verify Link"
+                label="Public Verify Seal"
                 size="sm"
                 variant="secondary"
+                icon={<ArrowSquareOut size={14} weight="light" />}
                 href={`/verify/${app.reference_number}`}
                 as={Link}
               />
             ) : null}
           </HStack>
-          <Heading level={2} weight="normal">
-            {app.service_name}
+          <Heading level={2} weight="medium">
+            {cleanSchemeTitle(app.service_name)}
           </Heading>
-          <Text type="supporting" color="secondary" className="kinodoc-mono">
-            {app.reference_number} | Rule {app.rule_version_used}
+          <Text type="supporting" color="secondary" className="kinodoc-mono" hasTabularNumbers>
+            {app.reference_number} · Rule {app.rule_version_used}
           </Text>
         </VStack>
+
         {app.status === 'Ready for Review' ? (
-          <Button
-            label="Claim for review"
-            variant="primary"
-            isLoading={busy}
+          <PillCtaButton
+            label={busy ? 'Claiming...' : 'Claim for Review'}
+            variant="accent"
+            isDisabled={busy}
             onClick={() => void handleClaim()}
           />
         ) : null}
@@ -186,25 +256,28 @@ export function OfficerReviewWorkspace() {
       {error ? <Banner status="error" title={error} collapsible={false} /> : null}
 
       <div className="kinodoc-split-3">
-        {/* Pane 1: Original Document Inspector */}
-        <Card padding={5}>
-          <VStack gap={4}>
-            <Heading level={4}>1. Original Document</Heading>
-            <HStack gap={2} wrap="wrap">
+        {/* Pane 1: Double-Bezel Document Inspector */}
+        <BezelFrame>
+          <VStack gap={4} padding={5}>
+            <Text weight="semibold" style={{ fontSize: 15 }}>
+              1. Original Evidence
+            </Text>
+
+            <div className="kd-filter-pills">
               {app.attachments.map((att) => (
-                <Button
+                <button
                   key={att.id}
-                  label={
-                    att.document?.verified_by_application_id
-                      ? `${att.requirement_key} ✓`
-                      : att.requirement_key
-                  }
-                  size="sm"
-                  variant={activeDoc?.id === att.id ? 'primary' : 'secondary'}
+                  type="button"
+                  className={`kd-pill-chip ${activeDoc?.id === att.id ? 'kd-pill-chip--active' : ''}`}
                   onClick={() => setActiveDoc(att)}
-                />
+                >
+                  <span>{formatDocKey(att.requirement_key)}</span>
+                  {att.document?.verified_by_application_id ? (
+                    <ShieldCheck size={13} weight="fill" />
+                  ) : null}
+                </button>
               ))}
-            </HStack>
+            </div>
 
             {activeDoc ? (
               <VStack gap={3}>
@@ -215,37 +288,44 @@ export function OfficerReviewWorkspace() {
                       activeDoc.document?.original_filename}
                   </Text>
                   {activeDoc.document?.verified_by_application_id ? (
-                    <Badge label="Previously Officer-Verified" variant="success" />
+                    <Badge label="Officer-Verified" variant="success" />
                   ) : null}
                 </HStack>
                 <Text type="supporting" color="secondary" className="kinodoc-mono">
-                  SHA-256: {activeDoc.document?.sha256_hash.slice(0, 24)}...
+                  Ref seal: {activeDoc.document?.sha256_hash.slice(0, 14)}
                 </Text>
+
                 {docUrl ? (
-                  activeDoc.document?.mime_type === 'application/pdf' ? (
-                    <iframe
-                      title={activeDoc.document.original_filename}
-                      src={docUrl}
-                      style={{
-                        width: '100%',
-                        height: 320,
-                        border: '1px solid var(--color-border)',
-                        borderRadius: 12,
-                      }}
-                    />
-                  ) : (
-                    <img
-                      src={docUrl}
-                      alt={activeDoc.document?.original_filename || 'Attachment'}
-                      style={{
-                        maxWidth: '100%',
-                        maxHeight: 320,
-                        objectFit: 'contain',
-                        borderRadius: 12,
-                        border: '1px solid var(--color-border)',
-                      }}
-                    />
-                  )
+                  <div className="kd-preview-tray">
+                    {activeDoc.document?.mime_type === 'application/pdf' ? (
+                      <iframe
+                        key={activeDoc.document_id}
+                        title={activeDoc.document.original_filename}
+                        src={docUrl}
+                        style={{
+                          width: '100%',
+                          height: 310,
+                          border: '1px solid var(--color-border)',
+                          borderRadius: 10,
+                          backgroundColor: '#ffffff',
+                        }}
+                      />
+                    ) : (
+                      <img
+                        key={activeDoc.document_id}
+                        src={docUrl}
+                        alt={activeDoc.document?.original_filename || 'Attachment'}
+                        style={{
+                          display: 'block',
+                          marginInline: 'auto',
+                          maxWidth: '100%',
+                          maxHeight: 310,
+                          objectFit: 'contain',
+                          borderRadius: 10,
+                        }}
+                      />
+                    )}
+                  </div>
                 ) : (
                   <Text color="secondary">Loading preview...</Text>
                 )}
@@ -264,46 +344,70 @@ export function OfficerReviewWorkspace() {
               <Text color="secondary">No documents attached.</Text>
             )}
           </VStack>
-        </Card>
+        </BezelFrame>
 
-        {/* Pane 2: Provenance-separated Citizen vs AI Extracted Fields */}
-        <Card padding={5}>
-          <VStack gap={4}>
-            <Heading level={4}>2. Evidence &amp; Provenance</Heading>
+        {/* Pane 2: Provenance-Separated Comparison Table */}
+        <div className="kd-surface-card">
+          <VStack gap={4} padding={5}>
+            <HStack justify="between" align="center" wrap="wrap" gap={2}>
+              <Text weight="semibold" style={{ fontSize: 15 }}>
+                2. Evidence &amp; Provenance
+              </Text>
+              {verifiedReusedCount > 0 ? (
+                <Badge label={`${verifiedReusedCount} Verified Reused`} variant="success" />
+              ) : null}
+            </HStack>
 
             <VStack gap={2}>
-              <HStack gap={2} align="center" wrap="wrap">
-                <Badge label="Citizen-Entered Form Data" variant="neutral" />
-                {workspace.citizen_profile?.verified_facts_json &&
-                Object.keys(workspace.citizen_profile.verified_facts_json as Record<string, unknown>)
-                  .length > 0 ? (
-                  <Badge label="Verified Facts Reused" variant="success" />
-                ) : null}
-              </HStack>
-              {Object.entries(app.form_data || {}).map(([k, v]) => (
-                <HStack key={k} justify="between" align="center" gap={2}>
-                  <Text type="supporting" color="secondary">
-                    {k}
-                  </Text>
-                  <Text weight="medium">{String(v)}</Text>
-                </HStack>
-              ))}
+              <Text type="supporting" color="secondary" weight="semibold">
+                CITIZEN-ENTERED APPLICATION DATA
+              </Text>
+              <div
+                style={{
+                  borderRadius: 12,
+                  border: '1px solid var(--color-border)',
+                  overflow: 'hidden',
+                }}
+              >
+                {formEntries.map(([k, v]) => (
+                  <DataRow
+                    key={k}
+                    title={formatFieldLabel(k)}
+                    trailing={<Text weight="medium">{String(v)}</Text>}
+                  />
+                ))}
+              </div>
             </VStack>
 
-            <Divider />
-
             <VStack gap={2}>
-              <Badge label="AI-Extracted Standardized Fields" variant="info" />
-              {activeDoc?.document?.extraction?.normalized_data &&
-              Object.keys(activeDoc.document.extraction.normalized_data).length > 0 ? (
-                Object.entries(activeDoc.document.extraction.normalized_data).map(([k, v]) => (
-                  <HStack key={k} justify="between" align="center" gap={2}>
-                    <Text type="supporting" color="secondary">
-                      {k}
-                    </Text>
-                    <Text weight="medium">{v != null ? String(v) : 'Null'}</Text>
-                  </HStack>
-                ))
+              <Text type="supporting" color="secondary" weight="semibold">
+                AI-EXTRACTED SCAN FIELDS
+              </Text>
+              {ocrEntries.length > 0 ? (
+                <div
+                  style={{
+                    borderRadius: 12,
+                    border: '1px solid var(--color-border)',
+                    backgroundColor: '#f8fafc',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {ocrEntries.map(([k, v]) => (
+                    <DataRow
+                      key={k}
+                      title={formatFieldLabel(k)}
+                      trailing={
+                        <Text weight="medium">
+                          {v != null
+                            ? k === 'document_type'
+                              ? formatDocKey(String(v))
+                              : String(v)
+                            : 'Null'}
+                        </Text>
+                      }
+                    />
+                  ))}
+                </div>
               ) : (
                 <Text type="supporting" color="secondary">
                   No AI-standardized fields stored for this attachment.
@@ -315,7 +419,9 @@ export function OfficerReviewWorkspace() {
 
             <VStack gap={2}>
               <HStack justify="between" align="center">
-                <Text weight="semibold">n8n Workflow Events</Text>
+                <Text weight="semibold" style={{ fontSize: 14 }}>
+                  Workflow Dispatch Events
+                </Text>
                 {wfEvents.some((e) => e.status === 'FAILED') ? (
                   <Button
                     label="Retry failed"
@@ -331,26 +437,39 @@ export function OfficerReviewWorkspace() {
                   No workflow events emitted yet.
                 </Text>
               ) : (
-                wfEvents.map((ev) => (
-                  <HStack key={ev.id} justify="between" align="center">
-                    <Text type="supporting">{ev.event_type}</Text>
-                    <Badge
-                      label={ev.status}
-                      variant={ev.status === 'DELIVERED' ? 'success' : 'warning'}
+                <div
+                  style={{
+                    borderRadius: 12,
+                    border: '1px solid var(--color-border)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {wfEvents.map((ev) => (
+                    <DataRow
+                      key={ev.id}
+                      title={ev.event_type}
+                      trailing={
+                        <Badge
+                          label={ev.status}
+                          variant={ev.status === 'DELIVERED' ? 'success' : 'warning'}
+                        />
+                      }
                     />
-                  </HStack>
-                ))
+                  ))}
+                </div>
               )}
             </VStack>
           </VStack>
-        </Card>
+        </div>
 
-        {/* Pane 3: Deterministic Rules, AI Co-Pilot & Officer Decision Center */}
+        {/* Pane 3: Rule Snapshot, AI Co-Pilot & Officer Decision Center */}
         <VStack gap={4}>
-          <Card padding={5}>
-            <VStack gap={3}>
+          <div className="kd-surface-card">
+            <VStack gap={3} padding={5}>
               <HStack justify="between" align="center">
-                <Badge label="Deterministic Rule Result" variant="neutral" />
+                <Text weight="semibold" style={{ fontSize: 15 }}>
+                  3A. Official Eligibility Check
+                </Text>
                 {elig ? (
                   <Badge
                     label={elig.outcome}
@@ -365,40 +484,80 @@ export function OfficerReviewWorkspace() {
                 ) : null}
               </HStack>
               {elig ? (
-                elig.rule_breakdown.map((r) => (
-                  <HStack key={r.id} justify="between" align="center" gap={2}>
-                    <Text type="supporting">{r.label}</Text>
-                    <Badge
-                      label={r.status}
-                      variant={
-                        r.status === 'PASS' ? 'success' : r.status === 'FAIL' ? 'error' : 'warning'
+                <div
+                  style={{
+                    borderRadius: 12,
+                    border: '1px solid var(--color-border)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {elig.rule_breakdown.map((r) => (
+                    <DataRow
+                      key={r.id}
+                      leading={
+                        r.status === 'PASS' ? (
+                          <CheckCircle size={16} weight="fill" color="var(--color-text-success)" />
+                        ) : r.status === 'FAIL' ? (
+                          <XCircle size={16} weight="fill" color="var(--kd-alert-dot)" />
+                        ) : (
+                          <WarningCircle size={16} weight="fill" color="var(--kd-amber-ink)" />
+                        )
+                      }
+                      title={formatRuleLabel(r.label)}
+                      trailing={
+                        <Badge
+                          label={r.status}
+                          variant={
+                            r.status === 'PASS' ? 'success' : r.status === 'FAIL' ? 'error' : 'warning'
+                          }
+                        />
                       }
                     />
-                  </HStack>
-                ))
+                  ))}
+                </div>
               ) : (
                 <Text type="supporting" color="secondary">
-                  No deterministic snapshot recorded.
+                  No rule snapshot recorded yet.
                 </Text>
               )}
             </VStack>
-          </Card>
+          </div>
 
-          <Card padding={5}>
-            <VStack gap={3}>
-              <HStack justify="between" align="center">
-                <Badge label="AI Findings (Preliminary)" variant="info" />
+          <BezelFrame>
+            <VStack gap={3} padding={5}>
+              <HStack justify="between" align="center" gap={2}>
+                <HStack gap={2} align="center">
+                  <Sparkle size={16} weight="light" color="var(--color-accent)" />
+                  <Text weight="semibold" style={{ fontSize: 15 }}>
+                    3B. AI Co-Pilot Findings
+                  </Text>
+                </HStack>
                 <Button
                   label="Refresh"
                   size="sm"
                   variant="ghost"
-                  icon={<ArrowClockwise size={14} />}
+                  icon={<ArrowClockwise size={14} weight="light" />}
                   onClick={() => void handleRefreshCopilot()}
                 />
               </HStack>
+
               {ai ? (
                 <>
-                  <Text weight="medium">Risk: {ai.risk_level}</Text>
+                  <HStack gap={2} align="center">
+                    <Badge
+                      label={`Risk: ${ai.risk_level}`}
+                      variant={
+                        ai.risk_level === 'HIGH'
+                          ? 'error'
+                          : ai.risk_level === 'MEDIUM'
+                            ? 'warning'
+                            : 'success'
+                      }
+                    />
+                    {ai.fast_track_eligible ? (
+                      <Badge label="Green-Lane Candidate" variant="success" />
+                    ) : null}
+                  </HStack>
                   <Text color="secondary">{ai.executive_summary}</Text>
                   {ai.discrepancies.length > 0 ? (
                     <Banner
@@ -416,11 +575,13 @@ export function OfficerReviewWorkspace() {
                 <Text color="secondary">No AI co-pilot findings generated yet.</Text>
               )}
             </VStack>
-          </Card>
+          </BezelFrame>
 
-          <Card padding={5}>
-            <VStack gap={3}>
-              <Heading level={4}>Officer Decision Center</Heading>
+          <BezelFrame>
+            <VStack gap={3} padding={5}>
+              <Text weight="semibold" style={{ fontSize: 15 }}>
+                3C. Officer Decision Center
+              </Text>
               {isTerminal ? (
                 <Banner
                   status={app.status === 'Approved' ? 'success' : 'error'}
@@ -459,7 +620,7 @@ export function OfficerReviewWorkspace() {
                 </>
               )}
             </VStack>
-          </Card>
+          </BezelFrame>
         </VStack>
       </div>
 

@@ -1,18 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
-import { Center } from '@astryxdesign/core/Center';
-import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { Heading } from '@astryxdesign/core/Heading';
-import { Selector } from '@astryxdesign/core/Selector';
-import { HStack, VStack } from '@astryxdesign/core/Stack';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { VStack } from '@astryxdesign/core/Stack';
+import { ArrowLeft } from '@phosphor-icons/react';
 import { ApiError } from '../../api/client';
 import { SyntheticDemoBanner } from '../../components/SyntheticDemoBanner';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/authState';
+
+const LANGUAGE_PILLS: Array<{ value: 'en' | 'hi' | 'mr'; label: string }> = [
+  { value: 'en', label: 'English' },
+  { value: 'hi', label: 'Hindi' },
+  { value: 'mr', label: 'Marathi' },
+];
 
 export function RegisterPage() {
   const [fullName, setFullName] = useState('');
@@ -55,83 +53,212 @@ export function RegisterPage() {
   return (
     <VStack gap={0} minHeight="100dvh">
       <SyntheticDemoBanner />
-      <Center minHeight="85vh" padding={4}>
-        <Card maxWidth={480} width="100%" padding={8}>
-          <form onSubmit={handleSubmit}>
-            <VStack gap={4}>
-              <HStack justify="between" align="center">
-                <Button label="Home" variant="ghost" size="sm" href="/" as={Link} />
-                <Button label="Sign in" variant="ghost" size="sm" href="/login" as={Link} />
-              </HStack>
 
-              <VStack gap={1}>
-                <Heading level={2} weight="normal">
-                  Create citizen account
-                </Heading>
-                <Text color="secondary">
-                  Build one reusable digital profile and document vault.
-                </Text>
-              </VStack>
+      <div className="kd-auth-stage">
+        <div className="kd-auth-glass-card kd-auth-glass-card--wide">
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: 18,
+            }}
+          >
+            <Link
+              to="/"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 12.5,
+                fontWeight: 600,
+                color: '#475569',
+                textDecoration: 'none',
+              }}
+            >
+              <ArrowLeft size={14} weight="light" />
+              <span>Home</span>
+            </Link>
 
-              {error ? <Banner status="error" title={error} collapsible={false} /> : null}
+            <Link
+              to="/login"
+              style={{ fontSize: 12.5, fontWeight: 600, color: '#0052ff', textDecoration: 'none' }}
+            >
+              Sign in instead →
+            </Link>
+          </div>
 
-              <TextInput
-                label="Full name"
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+            <div className="kd-auth-logo-orb" aria-hidden="true">
+              <img src="/kinodoc-logo.png" alt="" width={30} height={30} className="kd-brand-logo-img" />
+            </div>
+            <h2
+              style={{
+                margin: 0,
+                fontSize: 22,
+                fontWeight: 600,
+                letterSpacing: '-0.02em',
+                color: '#0f172a',
+                textAlign: 'center',
+              }}
+            >
+              Create Citizen Locker
+            </h2>
+            <p
+              style={{
+                margin: '0 0 18px',
+                fontSize: 13,
+                color: '#475569',
+                textAlign: 'center',
+              }}
+            >
+              Build one reusable digital profile and verified document locker
+            </p>
+          </div>
+
+          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
+            <div>
+              <label htmlFor="kd-reg-name" className="kd-auth-field-label">
+                Full name <span style={{ color: '#64748b', fontWeight: 400 }}>(Optional)</span>
+              </label>
+              <input
+                id="kd-reg-name"
+                type="text"
+                placeholder="e.g. Asha Deshmukh"
                 value={fullName}
-                onChange={setFullName}
-                isOptional
+                className="kd-auth-input"
+                onChange={(e) => setFullName(e.target.value)}
               />
-              <TextInput
-                type="email"
-                label="Email address"
-                value={email}
-                onChange={setEmail}
-                isRequired
-              />
-              <TextInput
-                type="tel"
-                label="Mobile number"
-                value={phone}
-                onChange={setPhone}
-                isOptional
-              />
-              <TextInput
-                type="password"
-                label="Password (min 8 characters)"
-                value={password}
-                onChange={setPassword}
-                isRequired
-              />
-              <Selector
-                label="Preferred language"
-                value={language}
-                onChange={(v) => setLanguage((v as 'en' | 'hi' | 'mr') || 'en')}
-                options={[
-                  { value: 'en', label: 'English' },
-                  { value: 'hi', label: 'Hindi' },
-                  { value: 'mr', label: 'Marathi' },
-                ]}
-              />
-              <CheckboxInput
-                label="I accept the synthetic prototype terms and consent notice"
-                description="This demo uses synthetic data and is not an official government service."
-                value={acceptedTerms}
-                onChange={setAcceptedTerms}
-                isRequired
-              />
+            </div>
 
-              <Button
-                label={isSubmitting ? 'Creating account...' : 'Create account'}
-                variant="primary"
-                width="100%"
-                isLoading={isSubmitting}
-                isDisabled={!email || password.length < 8 || !acceptedTerms}
-                onClick={() => void submitForm()}
+            <div>
+              <label htmlFor="kd-reg-email" className="kd-auth-field-label">
+                Email address <span style={{ color: '#0052ff' }}>*</span>
+              </label>
+              <input
+                id="kd-reg-email"
+                type="email"
+                required
+                placeholder="citizen@demo.kinodoc.in"
+                value={email}
+                className="kd-auth-input"
+                onChange={(e) => setEmail(e.target.value)}
               />
-            </VStack>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
+              <div>
+                <label htmlFor="kd-reg-phone" className="kd-auth-field-label">
+                  Mobile number <span style={{ color: '#64748b', fontWeight: 400 }}>(Optional)</span>
+                </label>
+                <input
+                  id="kd-reg-phone"
+                  type="tel"
+                  placeholder="+9198..."
+                  value={phone}
+                  className="kd-auth-input"
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="kd-reg-pass" className="kd-auth-field-label">
+                  Password (min 8 chars) <span style={{ color: '#0052ff' }}>*</span>
+                </label>
+                <input
+                  id="kd-reg-pass"
+                  type="password"
+                  required
+                  minLength={8}
+                  placeholder="••••••••"
+                  value={password}
+                  className="kd-auth-input"
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div>
+              <span className="kd-auth-field-label">Preferred assistant language</span>
+              <div
+                className="kd-segmented-group"
+                role="radiogroup"
+                aria-label="Preferred language"
+              >
+                {LANGUAGE_PILLS.map((opt) => {
+                  const active = language === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      className={`kd-segmented-btn ${active ? 'kd-segmented-btn--active' : ''}`}
+                      onClick={() => setLanguage(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 10,
+                padding: '10px 12px',
+                borderRadius: 12,
+                backgroundColor: '#f8fafc',
+                border: '1px solid rgba(15, 23, 42, 0.09)',
+                cursor: 'pointer',
+                fontSize: 12.5,
+                lineHeight: 1.4,
+                color: '#334155',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                required
+                style={{ marginTop: 2, accentColor: '#0052ff' }}
+              />
+              <span>
+                I accept the terms of use and document sharing consent{' '}
+                <span style={{ color: '#64748b' }}>
+                  (enables secure prefill and guided verification setup).
+                </span>
+              </span>
+            </label>
+
+            {error ? (
+              <div
+                role="alert"
+                style={{
+                  padding: '9px 12px',
+                  borderRadius: 10,
+                  backgroundColor: '#fff1f2',
+                  border: '1px solid #fecdd3',
+                  color: '#be123c',
+                  fontSize: 12.5,
+                }}
+              >
+                {error}
+              </div>
+            ) : null}
+
+            <button
+              type="submit"
+              disabled={!email.trim() || password.length < 8 || !acceptedTerms || isSubmitting}
+              className="kd-auth-submit-btn"
+            >
+              {isSubmitting ? 'Creating...' : 'Create Account'}
+            </button>
           </form>
-        </Card>
-      </Center>
+        </div>
+      </div>
     </VStack>
   );
 }

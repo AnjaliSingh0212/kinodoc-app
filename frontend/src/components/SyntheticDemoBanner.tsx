@@ -1,22 +1,18 @@
-import { Badge } from '@astryxdesign/core/Badge';
-import { HStack } from '@astryxdesign/core/Stack';
-import { Text } from '@astryxdesign/core/Text';
+import { ShieldWarning } from '@phosphor-icons/react';
 
 export function SyntheticDemoBanner() {
   return (
-    <HStack
-      gap={3}
-      align="center"
-      wrap="wrap"
-      paddingBlock={2}
-      paddingInline={4}
-      className="kinodoc-container"
-    >
-      <Badge label="SYNTHETIC DEMO" variant="neutral" />
-      <Text type="supporting" color="secondary">
-        Fictional rules and sample citizen records for demonstration only. Not an official
-        government portal.
-      </Text>
-    </HStack>
+    <div className="kd-demo-strip" role="note" aria-label="Synthetic demonstration notice">
+      <div className="kd-demo-strip__inner">
+        <span className="kd-demo-strip__badge">
+          <ShieldWarning size={12} weight="bold" />
+          SYNTHETIC DEMO
+        </span>
+        <span className="kd-demo-strip__text">
+          Fictional eligibility rules &amp; sample citizen records for demonstration only — not an
+          official government portal.
+        </span>
+      </div>
+    </div>
   );
 }

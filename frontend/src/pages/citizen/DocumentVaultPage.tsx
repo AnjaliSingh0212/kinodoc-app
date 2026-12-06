@@ -1,9 +1,8 @@
-import { useEffect, useState, type ChangeEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Heading } from '@astryxdesign/core/Heading';
@@ -13,12 +12,17 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import {
   ArrowCounterClockwise,
+  ArrowRight,
   CheckCircle,
+  ClockCountdown,
   Eye,
+  FileText,
+  ShieldCheck,
   UploadSimple,
 } from '@phosphor-icons/react';
 import { ApiError, apiRequest, fetchAuthorizedBlobUrl } from '../../api/client';
 import { DocumentPreviewDrawer } from '../../components/DocumentPreviewDrawer';
+import { BezelFrame, DataRow, PillCtaButton } from '../../components/ui/KinodocPrimitives';
 import {
   EmptyState,
   ErrorRetryCard,
@@ -29,26 +33,31 @@ import type {
   DocumentSummary,
   DocumentUploadResponse,
 } from '../../types/api';
+import {
+  DOC_TYPE_OPTIONS,
+  formatDocKey,
+  formatFieldLabel,
+  formatProcessingStatus,
+} from '../../utils/formatters';
 
-const DOC_TYPE_OPTIONS = [
-  { value: 'AUTO', label: 'Auto-Detect Document Type (Recommended)' },
-  { value: 'IDENTITY_PROOF', label: 'Aadhaar / Identity Proof' },
-  { value: 'INCOME_CERTIFICATE', label: 'Income Certificate' },
-  { value: 'INCOME_PROOF', label: 'Income / Salary Proof' },
-  { value: 'SALARY_SLIP', label: 'Salary Slip (Supports Income Cert)' },
-  { value: 'DOMICILE_CERTIFICATE', label: 'Domicile Certificate' },
-  { value: 'RESIDENCY_PROOF', label: 'Residency Proof (Supports Domicile)' },
-  { value: 'ADDRESS_PROOF', label: 'Address Proof / Utility Bill' },
-  { value: 'AGE_PROOF', label: 'Age / Birth Proof' },
-  { value: 'OTHER', label: 'Other Document (Custom Name)' },
-];
+function getDocTitle(doc: DocumentSummary): string {
+  return doc.custom_label || doc.document_subtype || doc.original_filename;
+}
+
+function getInitials(name: string | null | undefined): string {
+  const parts = (name || 'Citizen').trim().split(/\s+/);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return (parts[0] || 'CD').slice(0, 2).toUpperCase();
+}
 
 export function DocumentVaultPage() {
   const [searchParams] = useSearchParams();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const [profile, setProfile] = useState<CitizenProfileResponse | null>(null);
   const [docs, setDocs] = useState<DocumentSummary[]>([]);
   const [selectedDoc, setSelectedDoc] = useState<DocumentSummary | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewEntry, setPreviewEntry] = useState<{ id: string; url: string } | null>(null);
   const [drawerDoc, setDrawerDoc] = useState<DocumentSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +74,7 @@ export function DocumentVaultPage() {
   const [saving1Tap, setSaving1Tap] = useState(false);
   const [reviewMessage, setReviewMessage] = useState<string | null>(null);
 
-  function selectDocument(doc: DocumentSummary) {
+  const populateInspector = useCallback((doc: DocumentSummary) => {
     setSelectedDoc(doc);
     setReviewMessage(null);
     setEditDocType(doc.document_type || 'OTHER');
@@ -84,60 +93,88 @@ export function DocumentVaultPage() {
       issue_date: String(norm.issue_date ?? ''),
       expiry_date: String(norm.expiry_date ?? ''),
     });
-  }
+  }, []);
 
-  async function loadLocker() {
+  const fetchLockerSnapshot = useCallback(async () => {
+    const [pRes, dRes] = await Promise.all([
+      apiRequest<CitizenProfileResponse>('/profile'),
+      apiRequest<{ items: DocumentSummary[] }>('/documents'),
+    ]);
+    return { pRes, items: dRes.items };
+  }, []);
+
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [pRes, dRes] = await Promise.all([
-        apiRequest<CitizenProfileResponse>('/profile'),
-        apiRequest<{ items: DocumentSummary[] }>('/documents'),
-      ]);
-      setProfile(pRes);
-      setDocs(dRes.items);
-      if (dRes.items.length > 0 && !selectedDoc) {
-        selectDocument(dRes.items[0]);
+      const snap = await fetchLockerSnapshot();
+      setProfile(snap.pRes);
+      setDocs(snap.items);
+      if (snap.items.length > 0 && !selectedDoc) {
+        populateInspector(snap.items[0]);
       }
     } catch {
       setError('Could not load your Citizen Locker.');
     } finally {
       setLoading(false);
     }
-  }
+  }, [fetchLockerSnapshot, populateInspector, selectedDoc]);
 
   useEffect(() => {
-    void loadLocker();
-  }, []);
+    let active = true;
+    void fetchLockerSnapshot()
+      .then((snap) => {
+        if (!active) return;
+        setProfile(snap.pRes);
+        setDocs(snap.items);
+        if (snap.items.length > 0) {
+          populateInspector(snap.items[0]);
+        }
+      })
+      .catch(() => {
+        if (active) setError('Could not load your Citizen Locker.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchLockerSnapshot, populateInspector]);
+
+  const selectedDocId = selectedDoc?.id ?? null;
 
   useEffect(() => {
     let activeUrl: string | null = null;
     let cancelled = false;
-    setPreviewUrl(null);
-    if (!selectedDoc) {
-      return;
-    }
-    void fetchAuthorizedBlobUrl(`/documents/${selectedDoc.id}/file`)
+    if (!selectedDocId) return;
+
+    void fetchAuthorizedBlobUrl(`/documents/${selectedDocId}/file`)
       .then((url) => {
         if (cancelled) {
           URL.revokeObjectURL(url);
           return;
         }
         activeUrl = url;
-        setPreviewUrl(url);
+        setPreviewEntry({ id: selectedDocId, url });
       })
       .catch(() => {
-        if (!cancelled) setPreviewUrl(null);
+        if (!cancelled) {
+          setPreviewEntry((prev) => (prev?.id === selectedDocId ? null : prev));
+        }
       });
+
     return () => {
       cancelled = true;
-      setPreviewUrl(null);
       if (activeUrl) {
         const toRevoke = activeUrl;
         window.setTimeout(() => URL.revokeObjectURL(toRevoke), 1000);
       }
     };
-  }, [selectedDoc?.id]);
+  }, [selectedDocId]);
+
+  const previewUrl =
+    previewEntry && selectedDocId && previewEntry.id === selectedDocId ? previewEntry.url : null;
 
   async function handleFileUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -159,8 +196,10 @@ export function DocumentVaultPage() {
       });
       setUploadAlert(res);
       if (docType === 'OTHER') setCustomLabel('');
-      await loadLocker();
-      selectDocument(res.document);
+      const snap = await fetchLockerSnapshot();
+      setProfile(snap.pRes);
+      setDocs(snap.items);
+      populateInspector(res.document);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Document upload failed.');
     } finally {
@@ -208,7 +247,7 @@ export function DocumentVaultPage() {
       setUploadAlert(null);
       const refreshedDoc = await apiRequest<DocumentSummary>(`/documents/${selectedDoc.id}`);
       setDocs((prev) => prev.map((d) => (d.id === refreshedDoc.id ? refreshedDoc : d)));
-      selectDocument(refreshedDoc);
+      populateInspector(refreshedDoc);
       setReviewMessage('Confirmed & saved extracted details to your Citizen Locker profile.');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not confirm and save details.');
@@ -226,7 +265,7 @@ export function DocumentVaultPage() {
         { method: 'POST' },
       );
       setDocs((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
-      selectDocument(updated);
+      populateInspector(updated);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Reprocess failed.');
     }
@@ -238,105 +277,117 @@ export function DocumentVaultPage() {
     return (
       d.original_filename.toLowerCase().includes(q) ||
       d.document_type.toLowerCase().includes(q) ||
+      formatDocKey(d.document_type).toLowerCase().includes(q) ||
       (d.custom_label || '').toLowerCase().includes(q) ||
       (d.document_subtype || '').toLowerCase().includes(q)
     );
   });
 
-  if (loading) return <LoadingSkeleton rows={3} />;
+  if (loading) return <LoadingSkeleton name="document-vault" rows={3} />;
 
   const diffEntries = Object.entries(uploadAlert?.profile_diff || {});
+  const verifiedFactsCount = Object.keys(profile?.verified_facts || {}).length;
 
   return (
-    <VStack gap={6}>
-      <VStack gap={1}>
-        <Heading level={2} weight="normal">
-          My Locker &amp; Smart Upload
-        </Heading>
-        <Text color="secondary">
-          Upload any document (Aadhaar, Income, Domicile, or Other). Fields are extracted automatically
-          for 1-tap review &amp; reuse across schemes.
-        </Text>
-      </VStack>
+    <VStack data-boneyard="document-vault" gap={5}>
+      <HStack justify="between" align="end" wrap="wrap" gap={3}>
+        <VStack gap={1}>
+          <Heading level={2} weight="medium">
+            Digital Locker &amp; Smart Upload
+          </Heading>
+          <Text color="secondary">
+            Upload IDs or certificates once. Extracted facts confirm in one tap and prefill future applications.
+          </Text>
+        </VStack>
+        <Link to="/citizen/profile" className="kd-inline-link">
+          <span>Card &amp; Consents</span>
+          <ArrowRight size={13} weight="bold" />
+        </Link>
+      </HStack>
 
-      {/* Citizen Card Summary */}
+      {/* Compact Identity Summary Strip */}
       {profile ? (
-        <Card padding={5}>
-          <HStack justify="between" align="center" wrap="wrap" gap={3}>
-            <VStack gap={1}>
-              <HStack gap={2} align="center" wrap="wrap">
-                <Heading level={4}>{profile.full_name || 'Complete Your Identity'}</Heading>
-                {Object.keys(profile.verified_facts || {}).length > 0 ? (
-                  <Badge
-                    label={`${Object.keys(profile.verified_facts).length} Officer-Verified Facts`}
-                    variant="success"
-                  />
-                ) : (
-                  <Badge label={`${profile.completeness_percent}% Complete`} variant="info" />
-                )}
-              </HStack>
-              <Text type="supporting" color="secondary">
-                DOB: {profile.date_of_birth || '—'}{' '}
-                {profile.computed_age != null ? `(Age ${profile.computed_age})` : ''} · Gender:{' '}
-                {profile.gender || '—'} · Income:{' '}
-                {profile.annual_income_inr != null
-                  ? `INR ${profile.annual_income_inr.toLocaleString()}`
-                  : '—'}{' '}
-                · {[profile.district, profile.state, profile.pincode].filter(Boolean).join(', ') ||
-                  'Location unset'}
-              </Text>
-            </VStack>
+        <div className="kd-surface-card">
+          <HStack justify="between" align="center" wrap="wrap" gap={3} padding={4}>
+            <HStack gap={3} align="center">
+              <span className="kd-avatar-chip">{getInitials(profile.full_name)}</span>
+              <VStack gap={0}>
+                <HStack gap={2} align="center" wrap="wrap">
+                  <Text weight="semibold" style={{ fontSize: 15 }}>
+                    {profile.full_name || 'Complete Your Identity'}
+                  </Text>
+                  {verifiedFactsCount > 0 ? (
+                    <Badge label={`${verifiedFactsCount} Officer-Verified`} variant="success" />
+                  ) : (
+                    <Badge label={`${profile.completeness_percent}% Complete`} variant="info" />
+                  )}
+                </HStack>
+                <Text type="supporting" color="secondary">
+                  {profile.computed_age != null ? `Age ${profile.computed_age}` : 'DOB unset'} ·{' '}
+                  {profile.gender || 'Gender unset'} ·{' '}
+                  {profile.annual_income_inr != null
+                    ? `INR ${profile.annual_income_inr.toLocaleString()}`
+                    : 'Income unset'}{' '}
+                  · {[profile.district, profile.state, profile.pincode].filter(Boolean).join(', ') || 'Location unset'}
+                </Text>
+              </VStack>
+            </HStack>
+
+            <Text type="supporting" color="secondary" hasTabularNumbers>
+              {docs.length} {docs.length === 1 ? 'document' : 'documents'} stored
+            </Text>
           </HStack>
-        </Card>
+        </div>
       ) : null}
 
-      {/* Smart Upload Bar with Auto-Detect & Custom Name for Other */}
-      <Card padding={6}>
-        <HStack gap={4} align="end" wrap="wrap">
-          <Selector
-            label="Document category"
-            value={docType}
-            onChange={(v) => setDocType(v || 'AUTO')}
-            options={DOC_TYPE_OPTIONS}
-          />
-          {docType === 'OTHER' ? (
-            <TextInput
-              label="Custom document name"
-              value={customLabel}
-              onChange={setCustomLabel}
-              placeholder="e.g. Electricity Bill May 2026"
-              isRequired
+      {/* Smart Upload Bar (AUTO / Custom Other Document) */}
+      <div className="kd-surface-card">
+        <HStack gap={4} align="end" justify="between" wrap="wrap" padding={5}>
+          <HStack gap={4} align="end" wrap="wrap" style={{ flex: '1 1 420px' }}>
+            <Selector
+              label="Document category"
+              value={docType}
+              onChange={(v) => setDocType(v || 'AUTO')}
+              options={DOC_TYPE_OPTIONS}
             />
-          ) : null}
-          <VStack gap={1}>
-            <Text type="label">Upload PDF, JPG, or PNG (max 10 MB)</Text>
-            <label>
-              <input
-                type="file"
-                accept=".pdf,.jpg,.jpeg,.png"
-                onChange={(e) => void handleFileUpload(e)}
-                disabled={uploading}
-                style={{ display: 'none' }}
+            {docType === 'OTHER' ? (
+              <TextInput
+                label="Custom document name"
+                value={customLabel}
+                onChange={setCustomLabel}
+                placeholder="e.g. Electricity Bill May 2026"
+                isRequired
               />
-              <Button
-                label={uploading ? 'Detecting & extracting...' : 'Upload & auto-fill'}
-                variant="primary"
-                icon={<UploadSimple size={16} />}
-                isLoading={uploading}
-                onClick={(e) => {
-                  const input = e.currentTarget.parentElement?.querySelector('input');
-                  input?.click();
-                }}
-              />
-            </label>
-          </VStack>
+            ) : null}
+          </HStack>
+
+          <HStack gap={3} align="center" wrap="wrap">
+            <Text type="supporting" color="secondary">
+              PDF, JPG, or PNG · Max 10 MB
+            </Text>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png"
+              onChange={(e) => void handleFileUpload(e)}
+              disabled={uploading}
+              style={{ display: 'none' }}
+            />
+            <PillCtaButton
+              label={uploading ? 'Detecting...' : 'Upload & Auto-Fill'}
+              variant="accent"
+              isDisabled={uploading}
+              icon={<UploadSimple size={13} weight="bold" />}
+              onClick={() => fileInputRef.current?.click()}
+            />
+          </HStack>
         </HStack>
-      </Card>
+      </div>
 
       {uploadAlert?.duplicate_warning ? (
         <Banner
           status="warning"
-          title="Exact duplicate file detected (SHA-256)"
+          title="Exact duplicate file already saved in your Locker"
           description={uploadAlert.duplicate_notice || ''}
           collapsible={false}
         />
@@ -345,149 +396,170 @@ export function DocumentVaultPage() {
       {uploadAlert && diffEntries.length > 0 ? (
         <Banner
           status="info"
-          title={`Detected ${uploadAlert.document.document_subtype || uploadAlert.document.document_type}: ${diffEntries.length} profile fields ready`}
+          title={`Detected ${formatDocKey(uploadAlert.document.document_type)}: ${diffEntries.length} fields ready`}
           description={diffEntries
-            .map(([k, d]) => `${k}: ${String(d.extracted)} (${d.status})`)
-            .join(' | ')}
+            .map(([k, d]) => `${formatFieldLabel(k)}: ${String(d.extracted)} (${d.status})`)
+            .join(' · ')}
           collapsible={false}
         />
       ) : null}
 
-      {error ? <ErrorRetryCard message={error} onRetry={loadLocker} /> : null}
+      {error ? <ErrorRetryCard message={error} onRetry={handleRetry} /> : null}
 
       {docs.length === 0 ? (
         <EmptyState
           title="Your locker is empty"
-          description="Upload Aadhaar/ID, Income Certificate, or any supporting document above to auto-fill your profile."
+          description="Upload Aadhaar/ID, Income Certificate, or any supporting document above to extract and verify your details."
         />
       ) : (
         <div className="kinodoc-split-2">
-          {/* Left: Document List */}
-          <VStack gap={3}>
-            <TextInput
-              type="search"
-              label="Search locker"
-              isLabelHidden
-              placeholder="Filter by name, subtype, or category..."
-              value={searchQuery}
-              onChange={setSearchQuery}
-            />
-            {filteredDocs.map((doc) => {
-              const isSelected = selectedDoc?.id === doc.id;
-              const displayTitle = doc.custom_label || doc.document_subtype || doc.original_filename;
-              return (
-                <Card key={doc.id} padding={4} variant={isSelected ? 'muted' : 'default'}>
-                  <VStack gap={2}>
-                    <HStack justify="between" align="center" wrap="wrap" gap={2}>
-                      <VStack gap={0.5}>
-                        <Text weight="semibold">{displayTitle}</Text>
-                        {displayTitle !== doc.original_filename ? (
-                          <Text type="supporting" color="secondary">
-                            {doc.original_filename}
-                          </Text>
-                        ) : null}
-                      </VStack>
-                      <HStack gap={1.5} wrap="wrap">
-                        <Badge label={doc.document_type} variant="neutral" />
-                        {doc.verified_by_application_id ? (
-                          <Badge label="Officer-Verified" variant="success" />
-                        ) : null}
-                      </HStack>
-                    </HStack>
-                    <HStack justify="between" align="center" wrap="wrap" gap={2}>
-                      <Text type="supporting" color="secondary" className="kinodoc-mono">
-                        SHA-256: {doc.sha256_hash.slice(0, 14)}...
-                      </Text>
-                      <HStack gap={2} align="center">
-                        <Badge
-                          label={doc.processing_status}
-                          variant={
-                            doc.processing_status === 'COMPLETED' ||
-                            doc.processing_status === 'OCR_COMPLETED'
-                              ? 'success'
-                              : 'warning'
-                          }
-                        />
-                        <Button
-                          label="Preview"
-                          size="sm"
-                          variant="ghost"
-                          icon={<Eye size={14} />}
-                          onClick={() => setDrawerDoc(doc)}
-                        />
-                        <Button
-                          label={isSelected ? 'Editing' : 'Review'}
-                          size="sm"
-                          variant={isSelected ? 'primary' : 'secondary'}
-                          onClick={() => selectDocument(doc)}
-                        />
-                      </HStack>
-                    </HStack>
-                  </VStack>
-                </Card>
-              );
-            })}
-          </VStack>
+          {/* Left: Clean Hairline Vault List */}
+          <div className="kd-surface-card">
+            <VStack gap={3} padding={4}>
+              <HStack justify="between" align="center" gap={2}>
+                <Text weight="semibold" style={{ fontSize: 15 }}>
+                  Stored Documents ({filteredDocs.length})
+                </Text>
+                <Text type="supporting" color="secondary">
+                  Click any document to inspect
+                </Text>
+              </HStack>
+              <TextInput
+                type="search"
+                label="Search locker"
+                isLabelHidden
+                placeholder="Filter by name, category, or subtype..."
+                value={searchQuery}
+                onChange={setSearchQuery}
+              />
+            </VStack>
+            <Divider />
+            {filteredDocs.length === 0 ? (
+              <VStack padding={5}>
+                <Text color="secondary">No documents match &ldquo;{searchQuery}&rdquo;.</Text>
+              </VStack>
+            ) : (
+              <VStack gap={0}>
+                {filteredDocs.map((doc) => {
+                  const isSelected = selectedDoc?.id === doc.id;
+                  const isVerified = Boolean(doc.verified_by_application_id);
+                  const isPendingReview = doc.extraction?.review_status === 'PENDING';
+                  return (
+                    <DataRow
+                      key={doc.id}
+                      isSelected={isSelected}
+                      onClick={() => populateInspector(doc)}
+                      leading={
+                        <span
+                          style={{
+                            width: 34,
+                            height: 34,
+                            borderRadius: 10,
+                            backgroundColor: isVerified
+                              ? 'var(--kd-tile-mint)'
+                              : isPendingReview
+                                ? 'var(--kd-tile-amber)'
+                                : 'var(--kd-tile-blue)',
+                            color: isVerified
+                              ? 'var(--color-text-success)'
+                              : isPendingReview
+                                ? 'var(--kd-amber-ink)'
+                                : 'var(--color-accent)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {isVerified ? (
+                            <ShieldCheck size={17} weight="light" />
+                          ) : isPendingReview ? (
+                            <ClockCountdown size={17} weight="light" />
+                          ) : (
+                            <FileText size={17} weight="light" />
+                          )}
+                        </span>
+                      }
+                      title={getDocTitle(doc)}
+                      subtitle={`${formatDocKey(doc.document_type)} · ${formatProcessingStatus(doc.processing_status)}`}
+                      trailing={
+                        isVerified ? (
+                          <Badge label="Verified" variant="success" />
+                        ) : isPendingReview ? (
+                          <Badge label="Confirm" variant="warning" />
+                        ) : (
+                          <Badge label="Saved" variant="neutral" />
+                        )
+                      }
+                    />
+                  );
+                })}
+              </VStack>
+            )}
+          </div>
 
-          {/* Right: 1-Tap Inline Review, Edit & Save to Profile */}
+          {/* Right: Double-Bezel 1-Tap Document Inspector */}
           {selectedDoc ? (
-            <Card padding={6}>
-              <VStack gap={4}>
+            <BezelFrame>
+              <VStack gap={4} padding={5}>
                 <HStack justify="between" align="center" wrap="wrap" gap={2}>
-                  <VStack gap={0.5}>
-                    <Heading level={4}>
-                      {selectedDoc.custom_label ||
-                        selectedDoc.document_subtype ||
-                        selectedDoc.original_filename}
-                    </Heading>
+                  <VStack gap={0}>
+                    <Text weight="semibold" style={{ fontSize: 16 }}>
+                      {getDocTitle(selectedDoc)}
+                    </Text>
                     <Text type="supporting" color="secondary" className="kinodoc-mono">
-                      {selectedDoc.sha256_hash.slice(0, 28)}...
+                      Ref seal: {selectedDoc.sha256_hash.slice(0, 14)}
                     </Text>
                   </VStack>
-                  <HStack gap={2}>
+                  <HStack gap={2} align="center">
                     <Button
                       label="Full Preview"
                       size="sm"
                       variant="ghost"
-                      icon={<Eye size={14} />}
+                      icon={<Eye size={14} weight="light" />}
                       onClick={() => setDrawerDoc(selectedDoc)}
                     />
                     <Button
                       label="Reprocess"
                       size="sm"
                       variant="secondary"
-                      icon={<ArrowCounterClockwise size={14} />}
+                      icon={<ArrowCounterClockwise size={14} weight="light" />}
                       onClick={() => void handleReprocess()}
                     />
                   </HStack>
                 </HStack>
 
                 {previewUrl ? (
-                  selectedDoc.mime_type === 'application/pdf' ? (
-                    <iframe
-                      key={selectedDoc.id}
-                      title={selectedDoc.original_filename}
-                      src={previewUrl}
-                      style={{
-                        width: '100%',
-                        height: 220,
-                        border: '1px solid var(--color-border)',
-                        borderRadius: 12,
-                      }}
-                    />
-                  ) : (
-                    <img
-                      src={previewUrl}
-                      alt={selectedDoc.original_filename}
-                      style={{
-                        maxWidth: '100%',
-                        maxHeight: 220,
-                        objectFit: 'contain',
-                        borderRadius: 12,
-                        border: '1px solid var(--color-border)',
-                      }}
-                    />
-                  )
+                  <div className="kd-preview-tray">
+                    {selectedDoc.mime_type === 'application/pdf' ? (
+                      <iframe
+                        key={selectedDoc.id}
+                        title={selectedDoc.original_filename}
+                        src={previewUrl}
+                        style={{
+                          width: '100%',
+                          height: 220,
+                          border: '1px solid var(--color-border)',
+                          borderRadius: 10,
+                          backgroundColor: '#ffffff',
+                        }}
+                      />
+                    ) : (
+                      <img
+                        key={selectedDoc.id}
+                        src={previewUrl}
+                        alt={selectedDoc.original_filename}
+                        style={{
+                          display: 'block',
+                          marginInline: 'auto',
+                          maxWidth: '100%',
+                          maxHeight: 220,
+                          objectFit: 'contain',
+                          borderRadius: 10,
+                        }}
+                      />
+                    )}
+                  </div>
                 ) : null}
 
                 {selectedDoc.extraction?.anomalies &&
@@ -503,7 +575,9 @@ export function DocumentVaultPage() {
                 <Divider />
 
                 <HStack justify="between" align="center" wrap="wrap" gap={2}>
-                  <Heading level={4}>1-Tap Verify &amp; Save to Profile</Heading>
+                  <Text weight="semibold" style={{ fontSize: 15 }}>
+                    1-Tap Verify &amp; Save to Locker
+                  </Text>
                   <Badge
                     label={`Review: ${selectedDoc.extraction?.review_status || 'PENDING'}`}
                     variant={
@@ -597,17 +671,17 @@ export function DocumentVaultPage() {
                   />
                 </VStack>
 
-                <HStack gap={2} wrap="wrap" justify="end">
-                  <Button
+                <HStack justify="end">
+                  <PillCtaButton
                     label={saving1Tap ? 'Saving...' : 'Confirm & Save to Locker'}
-                    variant="primary"
-                    icon={<CheckCircle size={16} />}
-                    isLoading={saving1Tap}
+                    variant="accent"
+                    isDisabled={saving1Tap}
+                    icon={<CheckCircle size={13} weight="bold" />}
                     onClick={() => void handleOneTapConfirmAndSave()}
                   />
                 </HStack>
               </VStack>
-            </Card>
+            </BezelFrame>
           ) : null}
         </div>
       )}

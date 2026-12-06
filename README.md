@@ -10,9 +10,10 @@ https://github.com/user-attachments/assets/9f34bdcd-e4a5-4431-9136-fb2a9659b9f8
   <p>
     <a href="docs/SRS.md">SRS</a> ·
     <a href="docs/architecture.md">Architecture</a> ·
-    <a href="docs/requirements.md">Requirements</a> ·
+    <a href="docs/requirements.md">Requirements</a>
   </p>
 </div>
+
 ---
 
 ## Overview
@@ -112,5 +113,3 @@ npm run dev -- --host 127.0.0.1 --port 5173
   - [Software Requirements Specification (`docs/SRS.md`)](docs/SRS.md)
   - [System Architecture (`docs/architecture.md`)](docs/architecture.md)
   - [Requirements Specification (`docs/requirements.md`)](docs/requirements.md)
-  - [Modular Implementation Plan (`docs/implementation_plan.md`)](docs/implementation_plan.md)
-  - [Visual Design System (`docs/dessign.md`)](docs/dessign.md)

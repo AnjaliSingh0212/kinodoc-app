@@ -2,22 +2,19 @@
   <img src="frontend/public/kinodoc-logo.png" alt="Kinodoc Logo" width="96" />
   <h1>Kinodoc</h1>
   <p><strong>AI-Assisted Civic Digital Locker, Deterministic Eligibility Engine &amp; Assisted Verification Platform</strong></p>
+</div>
+
+https://github.com/user-attachments/assets/9f34bdcd-e4a5-4431-9136-fb2a9659b9f8
+
+<div align="center">
   <p>
-    <a href="https://github.com/user-attachments/assets/9f34bdcd-e4a5-4431-9136-fb2a9659b9f8">
-    </a>
-  </p>
-  <p>
-    <a href="https://github.com/user-attachments/assets/9f34bdcd-e4a5-4431-9136-fb2a9659b9f8"><strong>&#9654; Watch Product Demo (9.1 MB &middot; 88s MP4)</strong></a> &middot;
-    <a href="docs/presentation.md">7-Slide Presentation</a>
-  </p>
-  <p>
+    <a href="docs/presentation.md">7-Slide Presentation</a> ·
     <a href="docs/SRS.md">SRS v2.0</a> ·
     <a href="docs/architecture.md">Architecture</a> ·
     <a href="docs/requirements.md">Requirements</a> ·
     <a href="docs/implementation_plan.md">Implementation Plan</a>
   </p>
 </div>
-
 ---
 
 ## Overview

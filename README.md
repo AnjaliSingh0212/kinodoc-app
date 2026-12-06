@@ -3,6 +3,15 @@
   <h1>Kinodoc</h1>
   <p><strong>AI-Assisted Civic Digital Locker, Deterministic Eligibility Engine &amp; Assisted Verification Platform</strong></p>
   <p>
+    <a href="exports/product_video/kinodoc_demo_10mb.mp4">
+      <img src="exports/product_video/kinodoc_demo_poster.jpg" alt="Watch Kinodoc Product Demo (9.1 MB MP4)" width="760" />
+    </a>
+  </p>
+  <p>
+    <a href="exports/product_video/kinodoc_demo_10mb.mp4"><strong>&#9654; Watch Product Demo (9.1 MB &middot; 88s MP4)</strong></a> &middot;
+    <a href="docs/presentation.md">7-Slide Presentation</a>
+  </p>
+  <p>
     <a href="docs/SRS.md">SRS v2.0</a> ·
     <a href="docs/architecture.md">Architecture</a> ·
     <a href="docs/requirements.md">Requirements</a> ·
@@ -17,10 +26,6 @@
 **Kinodoc** connects citizens, Common Service Centre (Seva Kendra) operators, and government officers on a unified platform designed to eliminate repetitive document uploads while keeping **deterministic eligibility rules** and **human officer decisions** strictly separated from AI assistance.
 
 > **Demonstration Notice:** All citizen records, schemes, eligibility rules, and sample certificates in this repository are synthetic demonstration data (`app.db.seed`) and are not connected to official government identity registries.
-
-### Product Demo Video
-
-- **[Watch Demo Video (`kinodoc_demo_10mb.mp4`, 9.1 MB)](exports/product_video/kinodoc_demo_10mb.mp4)** · [7-Slide Presentation (`docs/presentation.md`)](docs/presentation.md)
 
 ---
 

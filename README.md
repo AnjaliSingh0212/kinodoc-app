@@ -19,6 +19,10 @@
 
 > **Demonstration Notice:** All citizen records, schemes, eligibility rules, and sample certificates in this repository are synthetic demonstration data (`app.db.seed`) and are not connected to official government identity registries.
 
+### Product Demo Video
+
+- **[Watch Demo Video (`kinodoc_demo_10mb.mp4`, 9.1 MB)](exports/product_video/kinodoc_demo_10mb.mp4)** · [7-Slide Presentation (`docs/presentation.md`)](docs/presentation.md)
+
 ---
 
 ## Portals & Core Capabilities
